@@ -345,6 +345,8 @@
         const STORAGE_KEY = 'flight_roster_fridge_calendar_v2';
         const SHARE_CACHE_NAME = 'flight-roster-share-cache-v1';
         const SHARE_CACHE_KEY = '/shared-roster-file';
+        const SHARE_IDB_NAME = 'mh-roster-share-db';
+        const SHARE_IDB_STORE = 'files';
 
         const MONTH_NAMES = [
             'JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE',
@@ -616,6 +618,56 @@
             }
         }
 
+        function openShareIDB() {
+            return new Promise((resolve, reject) => {
+                if (!('indexedDB' in window)) return resolve(null);
+                const req = indexedDB.open(SHARE_IDB_NAME, 1);
+                req.onupgradeneeded = () => {
+                    const db = req.result;
+                    if (!db.objectStoreNames.contains(SHARE_IDB_STORE)) {
+                        db.createObjectStore(SHARE_IDB_STORE);
+                    }
+                };
+                req.onsuccess = () => resolve(req.result);
+                req.onerror = () => reject(req.error);
+            });
+        }
+
+        async function readSharedFileFromIDB() {
+            try {
+                const db = await openShareIDB();
+                if (!db) return null;
+                return await new Promise((resolve) => {
+                    const tx = db.transaction(SHARE_IDB_STORE, 'readonly');
+                    const store = tx.objectStore(SHARE_IDB_STORE);
+                    const getReq = store.get('latest');
+                    getReq.onsuccess = () => {
+                        db.close();
+                        resolve(getReq.result || null);
+                    };
+                    getReq.onerror = () => {
+                        db.close();
+                        resolve(null);
+                    };
+                });
+            } catch (_) {
+                return null;
+            }
+        }
+
+        async function clearSharedFileFromIDB() {
+            try {
+                const db = await openShareIDB();
+                if (!db) return;
+                await new Promise((resolve) => {
+                    const tx = db.transaction(SHARE_IDB_STORE, 'readwrite');
+                    tx.objectStore(SHARE_IDB_STORE).delete('latest');
+                    tx.oncomplete = () => { db.close(); resolve(); };
+                    tx.onerror = () => { db.close(); resolve(); };
+                });
+            } catch (_) {}
+        }
+
         async function initPWA() {
             try {
                 // Set SVG favicon
@@ -635,7 +687,7 @@
 
                 // Register Service Worker if served over HTTP/HTTPS
                 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-                    const reg = await navigator.serviceWorker.register('./sw.js').catch(() => null);
+                    const reg = await navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => null);
                     if (reg && reg.update) reg.update().catch(() => {});
                     navigator.serviceWorker.addEventListener('message', (event) => {
                         if (event.data && event.data.type === 'SHARED_ROSTER_READY') {
@@ -652,11 +704,12 @@
         }
 
         async function checkSharedRosterFile() {
-            if (!('caches' in window) || isCheckingSharedFile) return;
+            if (isCheckingSharedFile) return;
             isCheckingSharedFile = true;
             try {
                 const params = new URLSearchParams(window.location.search);
                 const sharedStatus = params.get('shared');
+                const swVersion = params.get('sw') || '';
 
                 const clearSharedQuery = () => {
                     if (window.history && window.location.search.includes('shared=')) {
@@ -676,7 +729,32 @@
                     return;
                 }
 
+                // 1. Primary path: IndexedDB (most reliable across SW -> Window on Android Chrome)
+                let idbRecord = await readSharedFileFromIDB();
+                if (!idbRecord && sharedStatus === '1') {
+                    await new Promise(r => setTimeout(r, 200));
+                    idbRecord = await readSharedFileFromIDB();
+                }
+
+                if (idbRecord && idbRecord.buffer) {
+                    clearSharedQuery();
+                    const fileName = idbRecord.name || 'shared-roster';
+                    const fileType = idbRecord.type || 'application/octet-stream';
+                    const file = new File([idbRecord.buffer], fileName, { type: fileType });
+                    try {
+                        await processRosterFile(file);
+                    } finally {
+                        await clearSharedFileFromIDB();
+                        if ('caches' in window) {
+                            caches.delete(SHARE_CACHE_NAME).catch(() => {});
+                        }
+                    }
+                    return;
+                }
+
+                // 2. Secondary path: CacheStorage
                 const findCachedSharedFile = async () => {
+                    if (!('caches' in window)) return { cache: null, response: null, matchedKey: null };
                     const cache = await caches.open(SHARE_CACHE_NAME);
                     const scopedKey = new URL('./shared-roster-file', window.location.href).href;
                     const candidateKeys = [scopedKey, SHARE_CACHE_KEY];
@@ -689,7 +767,6 @@
                         const hit = await cache.match(keys[0]);
                         if (hit) return { cache, response: hit, matchedKey: keys[0] };
                     }
-                    // Fallback: scan any other CacheStorage bucket for a shared-roster entry
                     const allCacheNames = await caches.keys();
                     for (const name of allCacheNames) {
                         if (name === SHARE_CACHE_NAME) continue;
@@ -706,13 +783,7 @@
 
                 let { cache, response, matchedKey } = await findCachedSharedFile();
 
-                // Brief retry if redirected with ?shared=1 and CacheStorage is still flushing
-                if (!response && sharedStatus === '1') {
-                    await new Promise(r => setTimeout(r, 250));
-                    ({ cache, response, matchedKey } = await findCachedSharedFile());
-                }
-
-                // Fallback: ask sw.js directly via ./get-shared-roster (works even if CacheStorage is partitioned)
+                // 3. Tertiary path: Direct fetch from sw.js memory
                 if (!response && sharedStatus === '1') {
                     try {
                         const swResp = await fetch('./get-shared-roster?t=' + Date.now(), { cache: 'no-store' });
@@ -726,7 +797,11 @@
                 if (!response) {
                     if (sharedStatus === '1') {
                         clearSharedQuery();
-                        showStatus('Shared file was not found in cache. Please update sw.js or tap Upload.', 'error');
+                        if (swVersion !== 'v5') {
+                            showStatus('Your phone is still running an older sw.js. Update sw.js on GitHub, then close & reopen the app.', 'error');
+                        } else {
+                            showStatus('Shared file was not found. Please try sharing again or tap Upload.', 'error');
+                        }
                     }
                     return;
                 }
@@ -742,7 +817,7 @@
                 clearSharedQuery();
 
                 if (!blob || blob.size === 0) {
-                    if (matchedKey) await cache.delete(matchedKey);
+                    if (matchedKey && cache) await cache.delete(matchedKey);
                     showStatus('The shared file was empty. Please try sharing again or tap Upload.', 'error');
                     return;
                 }
@@ -751,7 +826,7 @@
                 try {
                     await processRosterFile(file);
                 } finally {
-                    if (matchedKey) await cache.delete(matchedKey).catch(() => {});
+                    if (matchedKey && cache) await cache.delete(matchedKey).catch(() => {});
                 }
             } catch (err) {
                 console.warn('Could not read shared roster file:', err);
@@ -914,7 +989,6 @@
             }
 
             // If times are in a single uniform timezone (UTC vs Base), distinguish UTC from Base Time
-            // (e.g. KUL is UTC+8: morning flights 06:00-12:00 KUL appear as 22:00-04:00 in UTC)
             if (uniformScore > localScore) {
                 const baseOffHours = getTimeZoneOffsetMinutes(baseTz, refDate) / 60;
                 if (Math.abs(baseOffHours) >= 4) {
@@ -924,7 +998,6 @@
                         const depParsed = parseClockTime(s.dep);
                         if (!depParsed) continue;
                         if (s.depStn === baseCode) {
-                            // Departures from KUL at 00:00-05:59 or 21:30-23:59 are typically morning/daytime UTC flights
                             if (depParsed.h < 6 || depParsed.h >= 22) utcHintCount += 1;
                             else if (depParsed.h >= 15 && depParsed.h <= 21) baseHintCount += 1;
                         }
@@ -1401,7 +1474,6 @@
                             colDates = {};
                             for (const [cIdx, dm] of Object.entries(fullDateRow)) {
                                 colDates[cIdx] = `${pad2(dm.day)}-${monthShort[dm.month]}-${dm.year}`;
-                                // If the cell also contains flight info alongside the date, emit it
                                 const subLines = row[cIdx].split('\n').map(normalizeText).filter(Boolean);
                                 if (subLines.length > 1) {
                                     lines.push(`${colDates[cIdx]} | ${subLines.slice(1).join(' ')}`);
@@ -1556,7 +1628,6 @@
                 }
             }
 
-            // If selectable text was found, parse it directly
             if (totalChars >= 40) {
                 const parsed = parseRosterLines(lines);
                 if (parsed && Object.keys(parsed.events).length > 0) {
@@ -1564,7 +1635,6 @@
                 }
             }
 
-            // Fallback: attempt parsing any extracted lines even if character count is low
             return parseRosterLines(lines);
         }
 
@@ -1633,13 +1703,11 @@
                 if (m1 !== undefined && m2 !== undefined) {
                     const startUtc = Date.UTC(y1, m1, parseInt(rangeMatch[1], 10));
                     const endUtc = Date.UTC(y2, m2, parseInt(rangeMatch[4], 10));
-                    // Midpoint of the roster range always lands inside the primary calendar month
                     const midDate = new Date((startUtc + endUtc) / 2);
                     year = midDate.getUTCFullYear();
                     monthIndex = midDate.getUTCMonth();
                 }
             } else {
-                // Count all duty dates by (year, month) and pick the dominant month
                 const monthCounts = {};
                 for (const line of lines) {
                     if (/Roster Report/i.test(line)) continue;
@@ -1680,7 +1748,6 @@
             }
 
             // 4. Extract Operating Sectors keyed by exact dayOffset relative to 1st of target month
-            //    (day 1 = 1st of month, day 0 = last day of previous month, day 32 = 1st of next month, etc.)
             const monthStartUtc = Date.UTC(year, monthIndex, 1);
             const daySectors = {};
             let currentDayOffset = null;
@@ -1733,7 +1800,6 @@
                     const dm = dateMatches[0];
                     const rowUtc = Date.UTC(dm.year, dm.month, dm.day);
                     const offset = Math.round((rowUtc - monthStartUtc) / 86400000) + 1;
-                    // Accept dates within 15 days before or after the target month for cross-month trips
                     if (offset >= -15 && offset <= 47) {
                         currentDayOffset = offset;
                     } else {
@@ -1786,7 +1852,6 @@
                     .map(m => ({ stn: m[2].toUpperCase(), time: m[1].replace(/^(\d):/, '0$1:') }))
                     .filter(st => isValidAirportToken(st.stn));
 
-                // Prefer Pattern B if it directly captures full (depStn, arrStn, depTime, arrTime) tuples
                 if (routeTimes.length >= flights.length || (routeTimes.length > 0 && stnTimes.length < flights.length * 2)) {
                     for (let fIdx = 0; fIdx < flights.length; fIdx++) {
                         const rt = routeTimes[fIdx];
@@ -1802,7 +1867,6 @@
                     continue;
                 }
 
-                // Use Pattern A (or fallback to Pattern C if Pattern A has fewer than 2 pairs)
                 const activePairs = stnTimes.length >= 2 ? stnTimes : timeStns;
                 if (activePairs.length < 2) continue;
 
@@ -2226,7 +2290,6 @@
                     });
                     showStatus('Calendar shared successfully.', 'success');
                 } else {
-                    // Fallback for desktop browsers without Web Share file support: download PNG
                     const url = URL.createObjectURL(blob);
                     const link = document.createElement('a');
                     link.href = url;
@@ -2257,12 +2320,21 @@
                 // 1. Remove saved roster and settings from localStorage
                 localStorage.removeItem(STORAGE_KEY);
 
-                // 2. Clear any cached shared roster files from Cache Storage
+                // 2. Clear any cached shared roster files from Cache Storage & IndexedDB
+                await clearSharedFileFromIDB();
                 if ('caches' in window) {
                     await caches.delete(SHARE_CACHE_NAME).catch(() => {});
                 }
 
-                // 3. Reset calendar state back to a clean current-month view
+                // 3. Ask Chrome to refresh sw.js if a newer version is available on GitHub Pages
+                if ('serviceWorker' in navigator) {
+                    const regs = await navigator.serviceWorker.getRegistrations().catch(() => []);
+                    for (const reg of regs) {
+                        reg.update().catch(() => {});
+                    }
+                }
+
+                // 4. Reset calendar state back to a clean current-month view
                 const now = new Date();
                 state.year = now.getFullYear();
                 state.monthIndex = now.getMonth();
