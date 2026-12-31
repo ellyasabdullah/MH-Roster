@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -656,31 +655,58 @@
             if (!('caches' in window) || isCheckingSharedFile) return;
             isCheckingSharedFile = true;
             try {
-                const cache = await caches.open(SHARE_CACHE_NAME);
-                const scopedKey = new URL('./shared-roster-file', window.location.href).href;
-                const candidateKeys = [scopedKey, SHARE_CACHE_KEY];
-                let response = null;
-                let matchedKey = null;
+                const params = new URLSearchParams(window.location.search);
+                const sharedStatus = params.get('shared');
 
-                for (const key of candidateKeys) {
-                    const hit = await cache.match(key);
-                    if (hit) {
-                        response = hit;
-                        matchedKey = key;
-                        break;
+                const clearSharedQuery = () => {
+                    if (window.history && window.location.search.includes('shared=')) {
+                        window.history.replaceState({}, document.title, window.location.pathname);
                     }
+                };
+
+                if (sharedStatus === 'empty') {
+                    clearSharedQuery();
+                    showStatus('No file was attached by the sharing app. Try sharing again or tap Upload.', 'error');
+                    return;
+                }
+                if (sharedStatus === 'error') {
+                    const reason = params.get('msg') || 'Unknown share error';
+                    clearSharedQuery();
+                    showStatus(`Could not receive shared file (${reason}). Try tapping Upload.`, 'error');
+                    return;
                 }
 
-                // Fallback: grab any cached entry in the share cache
-                if (!response) {
+                const findCachedSharedFile = async () => {
+                    const cache = await caches.open(SHARE_CACHE_NAME);
+                    const scopedKey = new URL('./shared-roster-file', window.location.href).href;
+                    const candidateKeys = [scopedKey, SHARE_CACHE_KEY];
+                    for (const key of candidateKeys) {
+                        const hit = await cache.match(key);
+                        if (hit) return { cache, response: hit, matchedKey: key };
+                    }
                     const keys = await cache.keys();
                     if (keys.length > 0) {
-                        matchedKey = keys[0];
-                        response = await cache.match(matchedKey);
+                        const hit = await cache.match(keys[0]);
+                        if (hit) return { cache, response: hit, matchedKey: keys[0] };
                     }
+                    return { cache, response: null, matchedKey: null };
+                };
+
+                let { cache, response, matchedKey } = await findCachedSharedFile();
+
+                // Brief retry if redirected with ?shared=1 and CacheStorage is still flushing
+                if (!response && sharedStatus === '1') {
+                    await new Promise(r => setTimeout(r, 250));
+                    ({ cache, response, matchedKey } = await findCachedSharedFile());
                 }
 
-                if (!response) return;
+                if (!response) {
+                    if (sharedStatus === '1') {
+                        clearSharedQuery();
+                        showStatus('Shared file was not found in cache. Please update sw.js or tap Upload.', 'error');
+                    }
+                    return;
+                }
 
                 const blob = await response.blob();
                 const rawName = response.headers.get('X-File-Name') || 'shared-roster';
@@ -689,23 +715,24 @@
                     fileName = decodeURIComponent(rawName);
                 } catch (_) {}
                 const fileType = response.headers.get('Content-Type') || blob.type || 'application/octet-stream';
-                await cache.delete(matchedKey);
 
-                if (window.history && window.location.search.includes('shared=')) {
-                    const cleanUrl = window.location.pathname;
-                    window.history.replaceState({}, document.title, cleanUrl);
-                }
+                clearSharedQuery();
 
                 if (!blob || blob.size === 0) {
-                    showStatus('The shared file was empty. Please try sharing again or use Upload PDF.', 'error');
+                    await cache.delete(matchedKey);
+                    showStatus('The shared file was empty. Please try sharing again or tap Upload.', 'error');
                     return;
                 }
 
                 const file = new File([blob], fileName, { type: fileType });
-                await processRosterFile(file);
+                try {
+                    await processRosterFile(file);
+                } finally {
+                    await cache.delete(matchedKey).catch(() => {});
+                }
             } catch (err) {
                 console.warn('Could not read shared roster file:', err);
-                showStatus('Could not open the shared file. Try using Upload PDF directly.', 'error');
+                showStatus('Could not open the shared file. Try tapping Upload directly.', 'error');
             } finally {
                 isCheckingSharedFile = false;
             }
@@ -1743,19 +1770,6 @@
                     const topStn = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
                     if (topStn) homeBase = topStn[0];
                 }
-            }
-
-            // Infer homeBase if not found in header (defaulting to KUL when present)
-            if (!crewHeaderMatch) {
-                const counts = {};
-                Object.values(daySectors).forEach(sectors => {
-                    sectors.forEach(s => {
-                        counts[s.depStn] = (counts[s.depStn] || 0) + 1;
-                        counts[s.arrStn] = (counts[s.arrStn] || 0) + 1;
-                    });
-                });
-                const topStn = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
-                if (topStn) homeBase = topStn[0];
             }
 
             // 5. Store raw flight days (layovers & KUL-to-KUL trip continuity are computed dynamically in buildDisplayEvents)
