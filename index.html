@@ -833,15 +833,17 @@
         }
 
         function detectSourceTimeModeFromSectors(allSectors, baseAirport, year, monthIndex, fullText = '') {
-            // 1. Check explicit header hints in the uploaded document text
+            // 1. Check explicit header/column hints in the uploaded document text (supports "(UTC)", "STD(UTC)", "All times in UTC", "(LT)", etc.)
             if (fullText) {
-                if (/\b(?:times?\s*(?:are\s*)?in\s*local|all\s*times\s*local|local\s*time|\(LT\))\b/i.test(fullText)) {
-                    return 'local';
-                }
-                if (/\b(?:times?\s*(?:are\s*)?in\s*utc|all\s*times\s*utc|\(UTC\))\b/i.test(fullText)) {
+                const headerSample = fullText.split('\n').slice(0, 45).join('\n');
+                if (/(?:\(\s*UTC\s*\)|\b(?:STD|STA|DEP|ARR|TIME|TIMES|REPORT)\s*[-:/(]?\s*UTC\b|\btimes?\s*(?:are\s*)?in\s*utc\b|\ball\s*times?\s*(?:in\s*)?utc\b|\bUTC\s*time\b|\bGMT\b)/i.test(headerSample) ||
+                    /\(\s*UTC\s*\)/i.test(fullText)) {
                     return 'utc';
                 }
-                if (/\b(?:times?\s*(?:are\s*)?in\s*base|base\s*time|home\s*base\s*time)\b/i.test(fullText)) {
+                if (/(?:\(\s*LT\s*\)|\(\s*LOCAL\s*\)|\btimes?\s*(?:are\s*)?in\s*local\b|\ball\s*times?\s*(?:in\s*)?local\b|\blocal\s*time\b)/i.test(headerSample)) {
+                    return 'local';
+                }
+                if (/(?:\(\s*BASE\s*\)|\btimes?\s*(?:are\s*)?in\s*base\b|\bhome\s*base\s*time\b|\bbase\s*time\b)/i.test(headerSample)) {
                     return 'base';
                 }
             }
@@ -850,9 +852,9 @@
             const baseTz = getAirportTz(baseCode, 'Asia/Kuala_Lumpur');
             const refDate = new Date(Date.UTC(year, monthIndex, 15, 12, 0, 0));
 
-            const routeDurations = {}; // "AAA-BBB" -> { local: [], base: [] }
+            const routeDurations = {}; // "AAA-BBB" -> { local: [], uniform: [] }
             let localScore = 0;
-            let baseScore = 0;
+            let uniformScore = 0; // Single-timezone mode (either UTC or Base Time)
 
             for (const s of allSectors) {
                 const depCode = (s.depStn || '').toUpperCase();
@@ -872,22 +874,22 @@
                 const depMin = depParsed.h * 60 + depParsed.m + depParsed.dayOffset * 1440;
                 const arrMin = arrParsed.h * 60 + arrParsed.m + arrParsed.dayOffset * 1440;
 
-                let durBase = arrMin - depMin;
-                if (durBase <= 0 && !arrParsed.hasExplicitOffset) durBase += 1440;
+                let durUniform = arrMin - depMin;
+                if (durUniform <= 0 && !arrParsed.hasExplicitOffset) durUniform += 1440;
 
                 let durLocal = (arrMin - arrOff) - (depMin - depOff);
                 if (durLocal <= 0 && !arrParsed.hasExplicitOffset) durLocal += 1440;
 
                 const key = `${depCode}-${arrCode}`;
-                if (!routeDurations[key]) routeDurations[key] = { local: [], base: [] };
+                if (!routeDurations[key]) routeDurations[key] = { local: [], uniform: [] };
                 routeDurations[key].local.push(durLocal);
-                routeDurations[key].base.push(durBase);
+                routeDurations[key].uniform.push(durUniform);
 
                 // Penalize impossible durations (< 35 min or > 17 hrs)
                 if (durLocal >= 35 && durLocal <= 1020) localScore += 1;
-                if (durBase >= 35 && durBase <= 1020) baseScore += 1;
-                if (durBase < 35 || durBase > 1020) localScore += 3;
-                if (durLocal < 35 || durLocal > 1020) baseScore += 3;
+                if (durUniform >= 35 && durUniform <= 1020) uniformScore += 1;
+                if (durUniform < 35 || durUniform > 1020) localScore += 3;
+                if (durLocal < 35 || durLocal > 1020) uniformScore += 3;
             }
 
             // Compare outbound vs return flight time symmetry (strongest signal!)
@@ -901,13 +903,38 @@
 
                 const avg = arr => arr.reduce((acc, v) => acc + v, 0) / arr.length;
                 const diffLocal = Math.abs(avg(routeDurations[key].local) - avg(routeDurations[revKey].local));
-                const diffBase = Math.abs(avg(routeDurations[key].base) - avg(routeDurations[revKey].base));
+                const diffUniform = Math.abs(avg(routeDurations[key].uniform) - avg(routeDurations[revKey].uniform));
 
-                if (diffLocal + 35 < diffBase) localScore += 10;
-                else if (diffBase + 35 < diffLocal) baseScore += 10;
+                if (diffLocal + 35 < diffUniform) localScore += 10;
+                else if (diffUniform + 35 < diffLocal) uniformScore += 10;
             }
 
-            return localScore >= baseScore ? 'local' : 'base';
+            if (localScore > uniformScore) {
+                return 'local';
+            }
+
+            // If times are in a single uniform timezone (UTC vs Base), distinguish UTC from Base Time
+            // (e.g. KUL is UTC+8: morning flights 06:00-12:00 KUL appear as 22:00-04:00 in UTC)
+            if (uniformScore > localScore) {
+                const baseOffHours = getTimeZoneOffsetMinutes(baseTz, refDate) / 60;
+                if (Math.abs(baseOffHours) >= 4) {
+                    let utcHintCount = 0;
+                    let baseHintCount = 0;
+                    for (const s of allSectors) {
+                        const depParsed = parseClockTime(s.dep);
+                        if (!depParsed) continue;
+                        if (s.depStn === baseCode) {
+                            // Departures from KUL at 00:00-05:59 or 21:30-23:59 are typically morning/daytime UTC flights
+                            if (depParsed.h < 6 || depParsed.h >= 22) utcHintCount += 1;
+                            else if (depParsed.h >= 15 && depParsed.h <= 21) baseHintCount += 1;
+                        }
+                    }
+                    if (utcHintCount > baseHintCount) return 'utc';
+                }
+                return 'base';
+            }
+
+            return 'local';
         }
 
         function resolveSectorTimes(year, monthIndex, origDay, sector, baseAirport, sourceTimeMode, useLocalTime) {
@@ -936,7 +963,7 @@
                 year, monthIndex, arrDayInput, arrParsed.h, arrParsed.m, arrSourceTz
             );
 
-            // If arrival UTC is earlier than departure UTC and the PDF omitted (+1), it arrives the next day
+            // If arrival UTC is earlier than departure UTC and the file omitted (+1), it arrives the next day
             if (!arrParsed.hasExplicitOffset && arrUtcMs <= depUtcMs) {
                 arrDayInput += 1;
                 arrUtcMs = wallClockToUtcMs(
@@ -990,7 +1017,8 @@
                 const ev = state.events[origDay];
                 if (!ev || ev.type === 'layover' || !ev.sectors || ev.sectors.length === 0) continue;
 
-                ev.sectors.forEach((sector, sIdx) => {
+                // Normalize station codes and ensure a same-day KUL->XXX / XXX->KUL pair starts with the KUL departure
+                let normalizedSectors = ev.sectors.map((sector, sIdx) => {
                     let depStn = sector.depStn;
                     let arrStn = sector.arrStn;
 
@@ -1011,16 +1039,54 @@
                             }
                         }
                     }
+                    return {
+                        ...sector,
+                        depStn: (depStn || '').toUpperCase(),
+                        arrStn: (arrStn || '').toUpperCase()
+                    };
+                });
 
-                    const { depUtcMs, depRes, arrRes } = resolveSectorTimes(
+                if (normalizedSectors.length === 2 &&
+                    normalizedSectors[0].depStn !== base &&
+                    normalizedSectors[1].depStn === base &&
+                    normalizedSectors[1].arrStn === normalizedSectors[0].depStn) {
+                    normalizedSectors = [normalizedSectors[1], normalizedSectors[0]];
+                }
+
+                let prevArrUtcMs = null;
+
+                normalizedSectors.forEach((sector) => {
+                    let { depUtcMs, arrUtcMs, depRes, arrRes } = resolveSectorTimes(
                         state.year,
                         state.monthIndex,
                         origDay,
-                        { ...sector, depStn, arrStn },
+                        sector,
                         base,
                         effectiveSourceMode,
                         state.useLocalTime
                     );
+
+                    // If a subsequent sector on the same duty row departs earlier than the prior sector arrived
+                    // (e.g. UTC overnight turnaround: 22:00-01:20+1 followed by 02:20-05:45), advance it by +1 day
+                    const depParsed = parseClockTime(sector.dep);
+                    if (prevArrUtcMs !== null && typeof depUtcMs === 'number' && depUtcMs < prevArrUtcMs && depParsed && !depParsed.hasExplicitOffset) {
+                        const shifted = resolveSectorTimes(
+                            state.year,
+                            state.monthIndex,
+                            origDay + 1,
+                            sector,
+                            base,
+                            effectiveSourceMode,
+                            state.useLocalTime
+                        );
+                        depUtcMs = shifted.depUtcMs;
+                        arrUtcMs = shifted.arrUtcMs;
+                        depRes = { time: shifted.depRes.time, dayDiff: shifted.depRes.dayDiff + 1 };
+                        arrRes = { time: shifted.arrRes.time, dayDiff: shifted.arrRes.dayDiff + 1 };
+                    }
+                    if (typeof arrUtcMs === 'number') {
+                        prevArrUtcMs = arrUtcMs;
+                    }
 
                     // Place the sector on its actual departure day (may be <= 0 or > daysInMonth for cross-month trips)
                     const targetDay = origDay + depRes.dayDiff;
@@ -1032,8 +1098,8 @@
                     if (!daySectors[targetDay]) daySectors[targetDay] = [];
                     daySectors[targetDay].push({
                         flt: sector.flt,
-                        depStn: (depStn || '').toUpperCase(),
-                        arrStn: (arrStn || '').toUpperCase(),
+                        depStn: sector.depStn,
+                        arrStn: sector.arrStn,
                         dep: depRes.time,
                         arr: formattedArr,
                         arrRelDiff,
