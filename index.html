@@ -897,6 +897,8 @@
             const arrTargetTz = useLocalTime ? arrTz : baseTz;
 
             return {
+                depUtcMs,
+                arrUtcMs,
                 depRes: utcMsToAirportClock(depUtcMs, year, monthIndex, origDay, depTargetTz),
                 arrRes: utcMsToAirportClock(arrUtcMs, year, monthIndex, origDay, arrTargetTz)
             };
@@ -959,7 +961,7 @@
                         }
                     }
 
-                    const { depRes, arrRes } = resolveSectorTimes(
+                    const { depUtcMs, depRes, arrRes } = resolveSectorTimes(
                         state.year,
                         state.monthIndex,
                         origDay,
@@ -983,9 +985,15 @@
                         arrStn: (arrStn || '').toUpperCase(),
                         dep: depRes.time,
                         arr: formattedArr,
-                        arrRelDiff
+                        arrRelDiff,
+                        depUtcMs: typeof depUtcMs === 'number' ? depUtcMs : 0
                     });
                 });
+            }
+
+            // Ensure sectors within each day are strictly sorted in chronological departure order
+            for (const dayKey of Object.keys(daySectors)) {
+                daySectors[dayKey].sort((a, b) => (a.depUtcMs || 0) - (b.depUtcMs || 0));
             }
 
             // 2. Build full timeline with strict Home-Base (KUL) to Home-Base (KUL) trip continuity
@@ -1045,14 +1053,13 @@
                     : (awayStations[0] || firstDep || lastArr);
                 const primaryCity = AIRPORT_CITIES[primaryCode] || primaryCode;
 
-                let type = 'turnaround';
                 if (firstDep === base && lastArr === base) {
-                    type = 'turnaround';
-                    timelineEvents[day] = { type, code: primaryCode, city: primaryCity, sectors };
+                    // Turnaround / Day Trip: starts at KUL and ends back at KUL on the same day
+                    timelineEvents[day] = { type: 'turnaround', code: primaryCode, city: primaryCity, sectors };
                     awayAt = null;
                     lastProcessedDay = day;
                 } else if (lastArr === base && firstDep !== base) {
-                    // Return to KUL: if overnight crossing midnight, mark departure day AWAY (with times) and arrival day HOME
+                    // Return sector terminating at KUL: if overnight crossing midnight, mark departure day AWAY (with times) and arrival day HOME
                     if ((lastSector.arrRelDiff || 0) > 0) {
                         const arrivalDay = day + lastSector.arrRelDiff;
                         timelineEvents[day] = {
@@ -1085,9 +1092,8 @@
                         lastProcessedDay = day;
                     }
                 } else {
-                    // Ends at an away station (either departing KUL or continuing away from KUL)
-                    type = 'outbound';
-                    timelineEvents[day] = { type, code: primaryCode, city: primaryCity, sectors };
+                    // Starts from KUL (or continues away from KUL) and ends at an away station
+                    timelineEvents[day] = { type: 'outbound', code: primaryCode, city: primaryCity, sectors };
                     awayAt = lastArr || primaryCode;
                     lastProcessedDay = day;
                 }
@@ -1188,31 +1194,186 @@
                 throw new Error('Excel parser library failed to load. Please check your internet connection.');
             }
             const buffer = await file.arrayBuffer();
-            const workbook = XLSX.read(buffer, { type: 'array', cellDates: true });
+            // Read without cellDates:true to avoid local-timezone date/time shifts in SheetJS
+            const workbook = XLSX.read(buffer, { type: 'array', cellDates: false });
             const lines = [];
             const monthShort = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+            const pad2 = n => String(n).padStart(2, '0');
+
+            const formatSheetCell = (cell) => {
+                if (!cell || cell.v === undefined || cell.v === null || cell.v === '') return '';
+                if (cell.t === 'n' && cell.z && XLSX.SSF && typeof XLSX.SSF.is_date === 'function' && XLSX.SSF.is_date(cell.z)) {
+                    const dc = XLSX.SSF.parse_date_code(cell.v);
+                    if (dc) {
+                        if (cell.v < 1) {
+                            return `${pad2(dc.H)}:${pad2(dc.M)}`;
+                        }
+                        if (dc.y >= 2000 && dc.y <= 2100 && dc.m >= 1 && dc.m <= 12) {
+                            const datePart = `${pad2(dc.d)}-${monthShort[dc.m - 1]}-${dc.y}`;
+                            const hasTimeFmt = /[hH]/.test(cell.z || '') && (dc.H !== 0 || dc.M !== 0);
+                            return hasTimeFmt ? `${datePart} ${pad2(dc.H)}:${pad2(dc.M)}` : datePart;
+                        }
+                    }
+                }
+                const rawStr = cell.w !== undefined ? String(cell.w) : String(cell.v);
+                return rawStr.replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();
+            };
 
             for (const sheetName of workbook.SheetNames) {
                 const sheet = workbook.Sheets[sheetName];
-                const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: true, defval: '' });
-                for (const row of rows) {
-                    const cleaned = row.map(cell => {
-                        if (cell instanceof Date && !isNaN(cell.getTime())) {
-                            // SheetJS represents Excel time-only cells as dates in year 1899
-                            if (cell.getUTCFullYear() < 1950) {
-                                const hh = String(cell.getUTCHours()).padStart(2, '0');
-                                const mm = String(cell.getUTCMinutes()).padStart(2, '0');
-                                return `${hh}:${mm}`;
+                if (!sheet || !sheet['!ref']) continue;
+
+                const range = XLSX.utils.decode_range(sheet['!ref']);
+                const matrix = [];
+                for (let r = range.s.r; r <= range.e.r; r++) {
+                    const rowVals = [];
+                    let hasData = false;
+                    for (let c = range.s.c; c <= range.e.c; c++) {
+                        const cell = sheet[XLSX.utils.encode_cell({ r, c })];
+                        const txt = formatSheetCell(cell);
+                        if (txt) hasData = true;
+                        rowVals.push(txt);
+                    }
+                    if (hasData) matrix.push(rowVals);
+                }
+
+                // Detect if this sheet is a Calendar Grid (multiple dates across columns or MON..SUN header)
+                let calendarMonth = null;
+                let calendarYear = null;
+                let isCalendarGrid = false;
+                let colDates = {};
+
+                for (const row of matrix) {
+                    const rowText = row.map(normalizeText).filter(Boolean).join(' ');
+                    if (calendarMonth === null) {
+                        const myMatch = rowText.match(/\b(JANUARY|FEBRUARY|MARCH|APRIL|MAY|JUNE|JULY|AUGUST|SEPTEMBER|OCTOBER|NOVEMBER|DECEMBER|JAN|FEB|MAR|APR|JUN|JUL|AUG|SEP|OCT|NOV|DEC)\s+(20\d{2})\b/i);
+                        if (myMatch) {
+                            const abbr = myMatch[1].slice(0, 3).toUpperCase();
+                            if (MONTH_ABBR[abbr] !== undefined) {
+                                calendarMonth = MONTH_ABBR[abbr];
+                                calendarYear = parseInt(myMatch[2], 10);
                             }
-                            const dd = String(cell.getUTCDate()).padStart(2, '0');
-                            const mmm = monthShort[cell.getUTCMonth()];
-                            const yyyy = cell.getUTCFullYear();
-                            return `${dd}-${mmm}-${yyyy}`;
                         }
-                        return normalizeText(cell);
-                    }).filter(Boolean);
-                    if (cleaned.length > 0) {
-                        lines.push(cleaned.join(' | '));
+                    }
+
+                    const dateColsInRow = row.reduce((acc, cellTxt, idx) => {
+                        if (extractDatesFromLine(normalizeText(cellTxt)).length > 0) acc.push(idx);
+                        return acc;
+                    }, []);
+                    const weekdayHits = row.filter(c => /^(?:MON|TUE|WED|THU|FRI|SAT|SUN)(?:DAY)?$/i.test(normalizeText(c))).length;
+                    if (dateColsInRow.length >= 2 || weekdayHits >= 5) {
+                        isCalendarGrid = true;
+                    }
+                }
+
+                if (isCalendarGrid) {
+                    let prevWeekEndDay = 0;
+                    for (const row of matrix) {
+                        // 1. Check if this row defines full dates across columns
+                        const fullDateRow = {};
+                        let fullDateCount = 0;
+                        row.forEach((cellTxt, cIdx) => {
+                            const found = extractDatesFromLine(normalizeText(cellTxt));
+                            if (found.length > 0) {
+                                fullDateRow[cIdx] = found[0];
+                                fullDateCount++;
+                            }
+                        });
+
+                        if (fullDateCount >= 2) {
+                            colDates = {};
+                            for (const [cIdx, dm] of Object.entries(fullDateRow)) {
+                                colDates[cIdx] = `${pad2(dm.day)}-${monthShort[dm.month]}-${dm.year}`;
+                                // If the cell also contains flight info alongside the date, emit it
+                                const subLines = row[cIdx].split('\n').map(normalizeText).filter(Boolean);
+                                if (subLines.length > 1) {
+                                    lines.push(`${colDates[cIdx]} | ${subLines.slice(1).join(' ')}`);
+                                }
+                            }
+                            continue;
+                        }
+
+                        // 2. Check if this row defines numeric calendar days (1..31) under a month title
+                        if (calendarMonth !== null && calendarYear !== null) {
+                            const dayNumCols = {};
+                            let dayNumCount = 0;
+                            row.forEach((cellTxt, cIdx) => {
+                                const firstLine = normalizeText(cellTxt.split('\n')[0] || '');
+                                if (/^\d{1,2}$/.test(firstLine)) {
+                                    const num = parseInt(firstLine, 10);
+                                    if (num >= 1 && num <= 31) {
+                                        dayNumCols[cIdx] = num;
+                                        dayNumCount++;
+                                    }
+                                }
+                            });
+
+                            if (dayNumCount >= 3) {
+                                colDates = {};
+                                const nums = Object.entries(dayNumCols).map(([c, d]) => ({ c: Number(c), d }));
+                                const hasHighAndLow = nums.some(x => x.d >= 24) && nums.some(x => x.d <= 7);
+                                for (const { c, d } of nums) {
+                                    let m = calendarMonth;
+                                    let y = calendarYear;
+                                    if (hasHighAndLow) {
+                                        if (prevWeekEndDay === 0 && d >= 24) {
+                                            m -= 1;
+                                            if (m < 0) { m = 11; y -= 1; }
+                                        } else if (prevWeekEndDay > 15 && d <= 7) {
+                                            m += 1;
+                                            if (m > 11) { m = 0; y += 1; }
+                                        }
+                                    }
+                                    const dateLabel = `${pad2(d)}-${monthShort[m]}-${y}`;
+                                    colDates[c] = dateLabel;
+                                    const subLines = row[c].split('\n').map(normalizeText).filter(Boolean);
+                                    if (subLines.length > 1) {
+                                        lines.push(`${dateLabel} | ${subLines.slice(1).join(' ')}`);
+                                    }
+                                }
+                                prevWeekEndDay = nums[nums.length - 1].d;
+                                continue;
+                            }
+                        }
+
+                        // 3. Otherwise emit each non-empty column cell tagged with its column's active date
+                        const hasColDates = Object.keys(colDates).length > 0;
+                        if (hasColDates) {
+                            row.forEach((cellTxt, cIdx) => {
+                                if (!cellTxt || !colDates[cIdx]) return;
+                                const subLines = cellTxt.split('\n').map(normalizeText).filter(Boolean);
+                                for (const sl of subLines) {
+                                    lines.push(`${colDates[cIdx]} | ${sl}`);
+                                }
+                            });
+                        } else {
+                            const cleaned = row.map(normalizeText).filter(Boolean);
+                            if (cleaned.length > 0) lines.push(cleaned.join(' | '));
+                        }
+                    }
+                    continue;
+                }
+
+                // Standard Tabular Excel Layout (1 row per duty/day, preserving aligned multi-line cells)
+                for (const row of matrix) {
+                    const splitCols = row.map(c => c.split('\n').map(normalizeText).filter(Boolean));
+                    const maxSubLines = Math.max(1, ...splitCols.map(arr => arr.length));
+                    const firstRowDate = splitCols.map(arr => arr[0] || '').find(v => extractDatesFromLine(v).length > 0) || '';
+
+                    if (maxSubLines > 1 && firstRowDate) {
+                        for (let sIdx = 0; sIdx < maxSubLines; sIdx++) {
+                            const parts = [];
+                            if (sIdx > 0) parts.push(firstRowDate);
+                            for (const colArr of splitCols) {
+                                if (colArr[sIdx]) parts.push(colArr[sIdx]);
+                            }
+                            if (parts.length > 0) lines.push(parts.join(' | '));
+                        }
+                    } else {
+                        const cleaned = row.map(normalizeText).filter(Boolean);
+                        if (cleaned.length > 0) {
+                            lines.push(cleaned.join(' | '));
+                        }
                     }
                 }
             }
@@ -1406,8 +1567,41 @@
             const monthStartUtc = Date.UTC(year, monthIndex, 1);
             const daySectors = {};
             let currentDayOffset = null;
+
+            const NON_AIRPORT_TOKENS = new Set([
+                'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN',
+                'JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC',
+                'STD', 'STA', 'ATD', 'ATA', 'ETD', 'ETA', 'DEP', 'ARR', 'RPT', 'CHK', 'DEB',
+                'BLK', 'FDP', 'DUT', 'RST', 'OFF', 'SBY', 'RSV', 'SIM', 'TRG', 'GND', 'HTL',
+                'LAY', 'DHD', 'POS', 'ACT', 'FLT', 'TOT', 'UTC', 'HRS', 'GMT', 'LCL', 'LOC',
+                'MYT', 'DAY', 'MIN', 'MAX', 'END', 'STR', 'BGN', 'FIN', 'OPR', 'OPS', 'DTY',
+                'CRE', 'CRW', 'PIC', 'SIC', 'CAB', 'PAX', 'AOG', 'NIL', 'YES', 'ALL', 'FOR', 'THE', 'AND'
+            ]);
+            const NON_FLIGHT_PREFIXES = new Set([
+                'DH', 'FH', 'FT', 'DT', 'BL', 'ST', 'RD', 'DO', 'AL', 'SL', 'MC', 'SB',
+                'TO', 'AT', 'ON', 'IN', 'OF', 'NO', 'FS', 'CP', 'FO', 'SO', 'CS', 'LS',
+                'CC', 'AM', 'PM', 'LT', 'UT', 'GT', 'WK', 'HR', 'MN', 'DY', 'YR', 'MO'
+            ]);
+
             const fltRegex = /\b([A-Z]{2}\s?\d{2,4}[A-Z]?)\b/g;
             const stnTimeRegex = /\b([A-Z]{3})[\s|]+(\d{1,2}:\d{2}(?:\([+-]\d\))?)\b/g;
+            const timeStnRegex = /\b(\d{1,2}:\d{2}(?:\([+-]\d\))?)[\s|]+([A-Z]{3})\b/g;
+            const routeTimeRegex = /\b([A-Z]{3})\s*(?:-|–|—|\/|to|\|)\s*([A-Z]{3})\b[\s|]*(\d{1,2}:\d{2}(?:\([+-]\d\))?)\s*(?:-|–|—|\/|to|\|)\s*(\d{1,2}:\d{2}(?:\([+-]\d\))?)/gi;
+
+            const isValidAirportToken = (code) => {
+                const up = (code || '').toUpperCase();
+                return /^[A-Z]{3}$/.test(up) && !NON_AIRPORT_TOKENS.has(up);
+            };
+
+            const addSectorUnique = (dayOffset, sec) => {
+                if (!sec.depStn || !sec.arrStn || !sec.dep || !sec.arr) return;
+                if (sec.depStn === sec.arrStn && sec.dep === '00:00' && sec.arr === '23:59') return;
+                if (!daySectors[dayOffset]) daySectors[dayOffset] = [];
+                const exists = daySectors[dayOffset].some(
+                    s => s.flt === sec.flt && s.depStn === sec.depStn && s.arrStn === sec.arrStn && s.dep === sec.dep && s.arr === sec.arr
+                );
+                if (!exists) daySectors[dayOffset].push(sec);
+            };
 
             for (let i = 0; i < mergedLines.length; i++) {
                 const line = mergedLines[i];
@@ -1432,79 +1626,121 @@
 
                 if (currentDayOffset === null) continue;
 
-                // Extract flight numbers (skip deadhead/flight-hour codes and aircraft types)
+                // Extract flight numbers (skip deadhead, duty codes, and common 2-letter words)
                 const flights = [];
                 for (const fm of line.matchAll(fltRegex)) {
-                    const candidate = fm[1].replace(/\s+/g, '');
-                    if (/^(?:DH|FH)\d/.test(candidate)) continue;
+                    const candidate = fm[1].replace(/\s+/g, '').toUpperCase();
+                    const prefix = candidate.slice(0, 2);
+                    if (NON_FLIGHT_PREFIXES.has(prefix)) continue;
                     flights.push(candidate);
                 }
 
                 if (flights.length === 0) continue;
 
-                // Gather station+time pairs from this line (and peek next line if wrapped)
+                // Gather station+time data from this line (and peek next line if wrapped)
                 let searchChunk = line;
-                const pairsOnLine = [...searchChunk.matchAll(stnTimeRegex)];
+                const pairsOnLine = [...searchChunk.matchAll(stnTimeRegex)].filter(m => isValidAirportToken(m[1]));
                 if (pairsOnLine.length < flights.length * 2 && i + 1 < mergedLines.length) {
                     const nextLine = mergedLines[i + 1];
-                    const nextHasFlight = /\b[A-Z]{2}\s?\d{2,4}[A-Z]?\b/.test(nextLine);
+                    const nextHasFlight = [...nextLine.matchAll(fltRegex)].some(fm => !NON_FLIGHT_PREFIXES.has(fm[1].replace(/\s+/g, '').slice(0, 2).toUpperCase()));
                     const nextHasDate = extractDatesFromLine(nextLine).length > 0;
                     if (!nextHasFlight && !nextHasDate) {
                         searchChunk += ' ' + nextLine;
                     }
                 }
 
-                const stnTimes = [...searchChunk.matchAll(stnTimeRegex)].map(m => ({
-                    stn: m[1].toUpperCase(),
-                    time: m[2].replace(/^(\d):/, '0$1:')
-                })).filter(st => st.stn !== 'UTC' && st.stn !== 'HRS');
+                // Pattern A: "KUL 07:08 ... YIA 08:33" (station followed by time)
+                const stnTimes = [...searchChunk.matchAll(stnTimeRegex)]
+                    .map(m => ({ stn: m[1].toUpperCase(), time: m[2].replace(/^(\d):/, '0$1:') }))
+                    .filter(st => isValidAirportToken(st.stn));
 
-                if (stnTimes.length < 2) continue;
+                // Pattern B: "KUL-YIA 07:08-08:33" or "KUL | YIA | 07:08 | 08:33"
+                const routeTimes = [...searchChunk.matchAll(routeTimeRegex)]
+                    .map(m => ({
+                        depStn: m[1].toUpperCase(),
+                        arrStn: m[2].toUpperCase(),
+                        dep: m[3].replace(/^(\d):/, '0$1:'),
+                        arr: m[4].replace(/^(\d):/, '0$1:')
+                    }))
+                    .filter(rt => isValidAirportToken(rt.depStn) && isValidAirportToken(rt.arrStn));
 
-                if (!daySectors[currentDayOffset]) daySectors[currentDayOffset] = [];
+                // Pattern C: "07:08 KUL ... 08:33 YIA" (time followed by station)
+                const timeStns = [...searchChunk.matchAll(timeStnRegex)]
+                    .map(m => ({ stn: m[2].toUpperCase(), time: m[1].replace(/^(\d):/, '0$1:') }))
+                    .filter(st => isValidAirportToken(st.stn));
 
-                // Match flights with station/time pairs
-                if (flights.length === 2 && stnTimes.length >= 4) {
-                    const seqValid = stnTimes[0].stn !== stnTimes[1].stn && stnTimes[1].stn === stnTimes[2].stn;
-                    const colValid = stnTimes[0].stn !== stnTimes[2].stn && stnTimes[2].stn === stnTimes[1].stn;
+                // Prefer Pattern B if it directly captures full (depStn, arrStn, depTime, arrTime) tuples
+                if (routeTimes.length >= flights.length || (routeTimes.length > 0 && stnTimes.length < flights.length * 2)) {
+                    for (let fIdx = 0; fIdx < flights.length; fIdx++) {
+                        const rt = routeTimes[fIdx];
+                        if (!rt) break;
+                        addSectorUnique(currentDayOffset, {
+                            flt: flights[fIdx],
+                            depStn: rt.depStn,
+                            dep: rt.dep,
+                            arrStn: rt.arrStn,
+                            arr: rt.arr
+                        });
+                    }
+                    continue;
+                }
+
+                // Use Pattern A (or fallback to Pattern C if Pattern A has fewer than 2 pairs)
+                const activePairs = stnTimes.length >= 2 ? stnTimes : timeStns;
+                if (activePairs.length < 2) continue;
+
+                // Match column-interleaved 2-flight rows (e.g. KUL 07:08 | YIA 09:45 | YIA 08:33 | KUL 13:24)
+                if (flights.length === 2 && activePairs.length >= 4) {
+                    const seqValid = activePairs[0].stn !== activePairs[1].stn && activePairs[1].stn === activePairs[2].stn;
+                    const colValid = activePairs[0].stn !== activePairs[2].stn && activePairs[2].stn === activePairs[1].stn;
 
                     if (colValid && !seqValid) {
-                        daySectors[currentDayOffset].push({
+                        addSectorUnique(currentDayOffset, {
                             flt: flights[0],
-                            depStn: stnTimes[0].stn,
-                            dep: stnTimes[0].time,
-                            arrStn: stnTimes[2].stn,
-                            arr: stnTimes[2].time
+                            depStn: activePairs[0].stn,
+                            dep: activePairs[0].time,
+                            arrStn: activePairs[2].stn,
+                            arr: activePairs[2].time
                         });
-                        daySectors[currentDayOffset].push({
+                        addSectorUnique(currentDayOffset, {
                             flt: flights[1],
-                            depStn: stnTimes[1].stn,
-                            dep: stnTimes[1].time,
-                            arrStn: stnTimes[3].stn,
-                            arr: stnTimes[3].time
+                            depStn: activePairs[1].stn,
+                            dep: activePairs[1].time,
+                            arrStn: activePairs[3].stn,
+                            arr: activePairs[3].time
                         });
                         continue;
                     }
                 }
 
                 for (let fIdx = 0; fIdx < flights.length; fIdx++) {
-                    const depObj = stnTimes[fIdx * 2];
-                    const arrObj = stnTimes[fIdx * 2 + 1];
+                    const depObj = activePairs[fIdx * 2];
+                    const arrObj = activePairs[fIdx * 2 + 1];
                     if (!depObj || !arrObj) break;
-                    if (depObj.stn === arrObj.stn && depObj.time === '00:00' && arrObj.time === '23:59') continue;
+                    addSectorUnique(currentDayOffset, {
+                        flt: flights[fIdx],
+                        depStn: depObj.stn,
+                        dep: depObj.time,
+                        arrStn: arrObj.stn,
+                        arr: arrObj.time
+                    });
+                }
+            }
 
-                    const exists = daySectors[currentDayOffset].some(
-                        s => s.flt === flights[fIdx] && s.dep === depObj.time && s.arr === arrObj.time
-                    );
-                    if (!exists) {
-                        daySectors[currentDayOffset].push({
-                            flt: flights[fIdx],
-                            depStn: depObj.stn,
-                            dep: depObj.time,
-                            arrStn: arrObj.stn,
-                            arr: arrObj.time
-                        });
-                    }
+            // Enforce KUL as homeBase whenever KUL appears in the parsed flights (unless header specifies otherwise)
+            if (!crewHeaderMatch) {
+                const counts = {};
+                Object.values(daySectors).forEach(sectors => {
+                    sectors.forEach(s => {
+                        counts[s.depStn] = (counts[s.depStn] || 0) + 1;
+                        counts[s.arrStn] = (counts[s.arrStn] || 0) + 1;
+                    });
+                });
+                if (counts.KUL) {
+                    homeBase = 'KUL';
+                } else {
+                    const topStn = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
+                    if (topStn) homeBase = topStn[0];
                 }
             }
 
