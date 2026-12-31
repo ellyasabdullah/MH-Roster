@@ -689,6 +689,18 @@
                         const hit = await cache.match(keys[0]);
                         if (hit) return { cache, response: hit, matchedKey: keys[0] };
                     }
+                    // Fallback: scan any other CacheStorage bucket for a shared-roster entry
+                    const allCacheNames = await caches.keys();
+                    for (const name of allCacheNames) {
+                        if (name === SHARE_CACHE_NAME) continue;
+                        const otherCache = await caches.open(name);
+                        const otherKeys = await otherCache.keys();
+                        const matchKey = otherKeys.find(req => req.url.includes('shared-roster'));
+                        if (matchKey) {
+                            const hit = await otherCache.match(matchKey);
+                            if (hit) return { cache: otherCache, response: hit, matchedKey: matchKey };
+                        }
+                    }
                     return { cache, response: null, matchedKey: null };
                 };
 
@@ -698,6 +710,17 @@
                 if (!response && sharedStatus === '1') {
                     await new Promise(r => setTimeout(r, 250));
                     ({ cache, response, matchedKey } = await findCachedSharedFile());
+                }
+
+                // Fallback: ask sw.js directly via ./get-shared-roster (works even if CacheStorage is partitioned)
+                if (!response && sharedStatus === '1') {
+                    try {
+                        const swResp = await fetch('./get-shared-roster?t=' + Date.now(), { cache: 'no-store' });
+                        if (swResp && swResp.ok && swResp.headers.get('X-Shared-Roster') === '1') {
+                            response = swResp;
+                            matchedKey = null;
+                        }
+                    } catch (_) {}
                 }
 
                 if (!response) {
@@ -719,7 +742,7 @@
                 clearSharedQuery();
 
                 if (!blob || blob.size === 0) {
-                    await cache.delete(matchedKey);
+                    if (matchedKey) await cache.delete(matchedKey);
                     showStatus('The shared file was empty. Please try sharing again or tap Upload.', 'error');
                     return;
                 }
@@ -728,7 +751,7 @@
                 try {
                     await processRosterFile(file);
                 } finally {
-                    await cache.delete(matchedKey).catch(() => {});
+                    if (matchedKey) await cache.delete(matchedKey).catch(() => {});
                 }
             } catch (err) {
                 console.warn('Could not read shared roster file:', err);
