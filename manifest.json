@@ -1,6 +1,7 @@
 {
   "name": "MH Roster",
   "short_name": "MH Roster",
+  "description": "Printable A4, A5 & A6 Landscape MH Roster Calendar with offline storage and local airport timezones.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
@@ -37,6 +38,7 @@
             ".xls",
             "text/csv",
             ".csv",
+            "application/zip",
             "application/octet-stream"
           ]
         }
