@@ -1,3 +1,4 @@
+```html
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -29,6 +30,9 @@
 
     <!-- SheetJS for direct Excel (.xlsx / .xls / .csv) roster parsing -->
     <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+
+    <!-- html2canvas for exporting & sharing the calendar as a crisp PNG image -->
+    <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
 
     <!-- Dynamic @page print rule updated by JS when switching A4/A5/A6 Landscape -->
     <style id="dynamic-page-style">
@@ -204,15 +208,28 @@
             </div>
 
             <!-- Right: Primary Action Buttons -->
-            <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                <button type="button" onclick="document.getElementById('roster-file-input').click()" class="px-2.5 sm:px-3.5 py-2 rounded-lg bg-[#CB997E] hover:bg-[#BE896D] text-[#2C2F24] text-xs sm:text-sm font-bold shadow-sm transition cursor-pointer whitespace-nowrap">
-                    Upload PDF
+            <div class="flex items-center gap-1 sm:gap-2 shrink-0">
+                <button type="button" onclick="document.getElementById('roster-file-input').click()" class="px-2 sm:px-3.5 py-1.5 sm:py-2 rounded-lg bg-[#CB997E] hover:bg-[#BE896D] text-[#2C2F24] text-[11px] sm:text-sm font-bold shadow-sm transition cursor-pointer whitespace-nowrap">
+                    Upload
                 </button>
-                <button type="button" onclick="printCalendar()" class="px-2.5 sm:px-3.5 py-2 rounded-lg bg-[#7F8470]/80 hover:bg-[#8C917D] text-[#FFFDF9] border border-[#9DA28E] text-xs sm:text-sm font-semibold transition cursor-pointer whitespace-nowrap">
-                    <span id="btn-print-label">Print</span>
-                </button>
-                <button type="button" onclick="clearOfflineCache()" title="Clear saved roster and offline cache" class="px-2.5 sm:px-3 py-2 rounded-lg bg-[#5A5F4D]/80 hover:bg-[#4F5443] text-[#FFE8D6] border border-[#9DA28E]/80 text-xs sm:text-sm font-semibold transition cursor-pointer whitespace-nowrap">
+                <button type="button" onclick="clearOfflineCache()" title="Clear saved roster and offline cache" class="px-2 sm:px-3 py-1.5 sm:py-2 rounded-lg bg-[#5A5F4D]/80 hover:bg-[#4F5443] text-[#FFE8D6] border border-[#9DA28E]/80 text-[11px] sm:text-sm font-semibold transition cursor-pointer whitespace-nowrap">
                     Clear
+                </button>
+                <button type="button" onclick="printCalendar()" title="Print calendar" aria-label="Print calendar" class="p-1.5 sm:p-2 rounded-lg bg-[#7F8470]/80 hover:bg-[#8C917D] text-[#FFFDF9] border border-[#9DA28E] transition cursor-pointer inline-flex items-center justify-center">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4 sm:w-[18px] sm:h-[18px]" aria-hidden="true">
+                        <polyline points="6 9 6 2 18 2 18 9"/>
+                        <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/>
+                        <rect x="6" y="14" width="12" height="8"/>
+                    </svg>
+                </button>
+                <button type="button" id="btn-share-calendar" onclick="shareCalendar()" title="Share calendar as an image" aria-label="Share calendar" class="p-1.5 sm:p-2 rounded-lg bg-[#FFE8D6] hover:bg-[#FDE0C9] text-[#3A3D32] border border-[#DDBEA9] shadow-sm transition cursor-pointer inline-flex items-center justify-center disabled:opacity-60">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4 sm:w-[18px] sm:h-[18px]" aria-hidden="true">
+                        <circle cx="18" cy="5" r="3"/>
+                        <circle cx="6" cy="12" r="3"/>
+                        <circle cx="18" cy="19" r="3"/>
+                        <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/>
+                        <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>
+                    </svg>
                 </button>
             </div>
         </div>
@@ -393,6 +410,7 @@
         };
 
         const today = new Date();
+        let isCheckingSharedFile = false;
         const state = {
             year: today.getFullYear(),
             monthIndex: today.getMonth(),
@@ -508,6 +526,41 @@
             }
         }
 
+        async function handleRosterUpload(event) {
+            const input = event && event.target;
+            const file = input && input.files && input.files[0];
+            if (file) {
+                await processRosterFile(file);
+                input.value = '';
+            }
+        }
+
+        function normalizeText(value) {
+            if (value === null || value === undefined) return '';
+            // Replace common Cyrillic/Greek homoglyphs found in some PDF exports (e.g. ВРN -> BPN)
+            const homoglyphs = {
+                '\u0410': 'A', '\u0412': 'B', '\u0421': 'C', '\u0415': 'E', '\u041D': 'H',
+                '\u041A': 'K', '\u041C': 'M', '\u041E': 'O', '\u0420': 'P', '\u0422': 'T',
+                '\u0425': 'X', '\u0430': 'a', '\u0435': 'e', '\u043E': 'o', '\u0440': 'p',
+                '\u0441': 'c', '\u0443': 'y', '\u0445': 'x'
+            };
+            return String(value)
+                .replace(/[\u0410\u0412\u0421\u0415\u041D\u041A\u041C\u041E\u0420\u0422\u0425\u0430\u0435\u043E\u0440\u0441\u0443\u0445]/g, ch => homoglyphs[ch] || ch)
+                .replace(/\u00A0/g, ' ')
+                .replace(/\s+/g, ' ')
+                .trim();
+        }
+
+        function formatTimeCompactHtml(timeStr) {
+            if (!timeStr) return '';
+            const match = String(timeStr).match(/^(\d{1,2}:\d{2})(?:\(([+-]\d+)\))?$/);
+            if (!match) return String(timeStr);
+            const clock = match[1];
+            const offset = match[2];
+            if (!offset) return clock;
+            return `${clock}<sup class="text-[0.72em] font-bold leading-none ml-[0.5px]">${offset}</sup>`;
+        }
+
         // =====================================================================
         // PWA SERVICE WORKER, APP ICON & ANDROID SHARE TARGET RECEIVER
         // =====================================================================
@@ -600,7 +653,8 @@
         }
 
         async function checkSharedRosterFile() {
-            if (!('caches' in window)) return;
+            if (!('caches' in window) || isCheckingSharedFile) return;
+            isCheckingSharedFile = true;
             try {
                 const cache = await caches.open(SHARE_CACHE_NAME);
                 const scopedKey = new URL('./shared-roster-file', window.location.href).href;
@@ -629,12 +683,12 @@
                 if (!response) return;
 
                 const blob = await response.blob();
-                const rawName = response.headers.get('X-File-Name') || 'shared-roster.pdf';
+                const rawName = response.headers.get('X-File-Name') || 'shared-roster';
                 let fileName = rawName;
                 try {
                     fileName = decodeURIComponent(rawName);
                 } catch (_) {}
-                const fileType = response.headers.get('Content-Type') || blob.type || 'application/pdf';
+                const fileType = response.headers.get('Content-Type') || blob.type || 'application/octet-stream';
                 await cache.delete(matchedKey);
 
                 if (window.history && window.location.search.includes('shared=')) {
@@ -642,10 +696,18 @@
                     window.history.replaceState({}, document.title, cleanUrl);
                 }
 
+                if (!blob || blob.size === 0) {
+                    showStatus('The shared file was empty. Please try sharing again or use Upload PDF.', 'error');
+                    return;
+                }
+
                 const file = new File([blob], fileName, { type: fileType });
                 await processRosterFile(file);
             } catch (err) {
                 console.warn('Could not read shared roster file:', err);
+                showStatus('Could not open the shared file. Try using Upload PDF directly.', 'error');
+            } finally {
+                isCheckingSharedFile = false;
             }
         }
 
@@ -1048,48 +1110,48 @@
             return displayEvents;
         }
 
-        function formatTimeCompactHtml(timeStr) {
-            if (!timeStr) return '';
-            const m = String(timeStr).match(/^(\d{1,2}:\d{2})\(([+-]\d+)\)$/);
-            if (!m) return timeStr;
-            return `${m[1]}<sup class="text-[0.72em] font-bold leading-none ml-[0.5px]">${m[2]}</sup>`;
-        }
+        async function detectFileKind(file) {
+            const name = (file.name || '').toLowerCase();
+            const type = (file.type || '').toLowerCase();
 
-        // =====================================================================
-        // ROSTER PARSING (PDF, EXCEL & OCR FALLBACK)
-        // =====================================================================
-        function normalizeText(str) {
-            if (!str) return '';
-            // Fix Greek/Cyrillic homoglyphs occasionally found in Sabre/PDF exports (e.g. ΒΡΝ -> BPN)
-            const homoglyphs = {
-                'Α': 'A', 'Β': 'B', 'Ε': 'E', 'Ζ': 'Z', 'Η': 'H', 'Ι': 'I', 'Κ': 'K',
-                'Μ': 'M', 'Ν': 'N', 'Ο': 'O', 'Ρ': 'P', 'Τ': 'T', 'Υ': 'Y', 'Χ': 'X',
-                'А': 'A', 'В': 'B', 'Е': 'E', 'К': 'K', 'М': 'M', 'Н': 'H', 'О': 'O',
-                'Р': 'P', 'С': 'C', 'Т': 'T', 'Х': 'X'
-            };
-            return String(str)
-                .replace(/[ΑΒΕΖΗΙΚΜΝΟΡΤΥΧАВЕКМНОРСТХ]/g, ch => homoglyphs[ch] || ch)
-                .replace(/\u00A0/g, ' ')
-                .replace(/\s+/g, ' ')
-                .trim();
-        }
+            // 1. Inspect magic bytes first (reliable even when Android strips filenames/MIME types)
+            try {
+                const headerBuf = await file.slice(0, 8).arrayBuffer();
+                const bytes = new Uint8Array(headerBuf);
+                if (bytes.length >= 4) {
+                    // %PDF
+                    if (bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46) {
+                        return 'pdf';
+                    }
+                    // PK\x03\x04 (XLSX / OOXML zip) or D0 CF 11 E0 (Legacy XLS)
+                    if ((bytes[0] === 0x50 && bytes[1] === 0x4B && bytes[2] === 0x03 && bytes[3] === 0x04) ||
+                        (bytes[0] === 0xD0 && bytes[1] === 0xCF && bytes[2] === 0x11 && bytes[3] === 0xE0)) {
+                        return 'excel';
+                    }
+                }
+            } catch (_) {}
 
-        async function handleRosterUpload(event) {
-            const file = event.target.files && event.target.files[0];
-            if (!file) return;
-            await processRosterFile(file);
-            event.target.value = '';
+            // 2. Fallback to filename extension & MIME type
+            if (name.endsWith('.xlsx') || name.endsWith('.xls') || name.endsWith('.csv') ||
+                type.includes('spreadsheet') || type.includes('excel') || type.includes('csv')) {
+                return 'excel';
+            }
+            if (name.endsWith('.pdf') || type === 'application/pdf') {
+                return 'pdf';
+            }
+            return 'unknown';
         }
 
         async function processRosterFile(file) {
-            const name = (file.name || '').toLowerCase();
-            showStatus(`Reading "${file.name}"...`, 'info');
+            const displayName = file.name || 'shared roster';
+            showStatus(`Reading "${displayName}"...`, 'info');
 
             try {
+                const fileKind = await detectFileKind(file);
                 let parsed = null;
-                if (name.endsWith('.xlsx') || name.endsWith('.xls') || name.endsWith('.csv')) {
+                if (fileKind === 'excel') {
                     parsed = await parseExcelRoster(file);
-                } else if (name.endsWith('.pdf') || file.type === 'application/pdf') {
+                } else if (fileKind === 'pdf') {
                     parsed = await parsePdfRoster(file);
                 } else {
                     throw new Error('Unsupported file format. Please upload a PDF, XLSX, XLS, or CSV roster file.');
@@ -1127,14 +1189,29 @@
                 throw new Error('Excel parser library failed to load. Please check your internet connection.');
             }
             const buffer = await file.arrayBuffer();
-            const workbook = XLSX.read(buffer, { type: 'array' });
+            const workbook = XLSX.read(buffer, { type: 'array', cellDates: true });
             const lines = [];
+            const monthShort = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
             for (const sheetName of workbook.SheetNames) {
                 const sheet = workbook.Sheets[sheetName];
-                const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: false, defval: '' });
+                const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: true, defval: '' });
                 for (const row of rows) {
-                    const cleaned = row.map(cell => normalizeText(cell)).filter(Boolean);
+                    const cleaned = row.map(cell => {
+                        if (cell instanceof Date && !isNaN(cell.getTime())) {
+                            // SheetJS represents Excel time-only cells as dates in year 1899
+                            if (cell.getUTCFullYear() < 1950) {
+                                const hh = String(cell.getUTCHours()).padStart(2, '0');
+                                const mm = String(cell.getUTCMinutes()).padStart(2, '0');
+                                return `${hh}:${mm}`;
+                            }
+                            const dd = String(cell.getUTCDate()).padStart(2, '0');
+                            const mmm = monthShort[cell.getUTCMonth()];
+                            const yyyy = cell.getUTCFullYear();
+                            return `${dd}-${mmm}-${yyyy}`;
+                        }
+                        return normalizeText(cell);
+                    }).filter(Boolean);
                     if (cleaned.length > 0) {
                         lines.push(cleaned.join(' | '));
                     }
@@ -1331,7 +1408,7 @@
             const daySectors = {};
             let currentDayOffset = null;
             const fltRegex = /\b([A-Z]{2}\s?\d{2,4}[A-Z]?)\b/g;
-            const stnTimeRegex = /\b([A-Z]{3})\s+(\d{2}:\d{2}(?:\([+-]\d\))?)\b/g;
+            const stnTimeRegex = /\b([A-Z]{3})[\s|]+(\d{1,2}:\d{2}(?:\([+-]\d\))?)\b/g;
 
             for (let i = 0; i < mergedLines.length; i++) {
                 const line = mergedLines[i];
@@ -1380,7 +1457,7 @@
 
                 const stnTimes = [...searchChunk.matchAll(stnTimeRegex)].map(m => ({
                     stn: m[1].toUpperCase(),
-                    time: m[2]
+                    time: m[2].replace(/^(\d):/, '0$1:')
                 })).filter(st => st.stn !== 'UTC' && st.stn !== 'HRS');
 
                 if (stnTimes.length < 2) continue;
@@ -1768,6 +1845,74 @@
             window.print();
         }
 
+        async function shareCalendar() {
+            const sheet = document.getElementById('a5-sheet');
+            const shareBtn = document.getElementById('btn-share-calendar');
+            if (!sheet) return;
+
+            if (!window.html2canvas) {
+                showStatus('Image export library is still loading. Please try again in a moment.', 'error');
+                return;
+            }
+
+            const monthName = MONTH_NAMES[state.monthIndex] || 'Roster';
+            const fileName = `MH-Roster-${monthName}-${state.year}.png`;
+            const shareTitle = `MH Roster — ${monthName} ${state.year}`;
+
+            if (shareBtn) {
+                shareBtn.disabled = true;
+                shareBtn.classList.add('animate-pulse');
+            }
+            showStatus('Preparing calendar image to share...', 'info');
+
+            try {
+                const canvas = await html2canvas(sheet, {
+                    scale: 2,
+                    backgroundColor: '#ffffff',
+                    useCORS: true,
+                    logging: false
+                });
+
+                const blob = await new Promise((resolve, reject) => {
+                    canvas.toBlob(b => (b ? resolve(b) : reject(new Error('Could not generate image.'))), 'image/png');
+                });
+
+                const file = new File([blob], fileName, { type: 'image/png' });
+
+                if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+                    await navigator.share({
+                        title: shareTitle,
+                        text: `Flight roster calendar for ${monthName} ${state.year}`,
+                        files: [file]
+                    });
+                    showStatus('Calendar shared successfully.', 'success');
+                } else {
+                    // Fallback for desktop browsers without Web Share file support: download PNG
+                    const url = URL.createObjectURL(blob);
+                    const link = document.createElement('a');
+                    link.href = url;
+                    link.download = fileName;
+                    document.body.appendChild(link);
+                    link.click();
+                    link.remove();
+                    setTimeout(() => URL.revokeObjectURL(url), 1000);
+                    showStatus(`Saved "${fileName}" to your device (direct Share not supported in this browser).`, 'success');
+                }
+            } catch (err) {
+                if (err && err.name === 'AbortError') {
+                    hideStatus();
+                } else {
+                    console.error('Share calendar error:', err);
+                    showStatus('Could not share the calendar image. Please try again.', 'error');
+                }
+            } finally {
+                if (shareBtn) {
+                    shareBtn.disabled = false;
+                    shareBtn.classList.remove('animate-pulse');
+                }
+            }
+        }
+
         async function clearOfflineCache() {
             try {
                 // 1. Remove saved roster and settings from localStorage
@@ -1819,3 +1964,4 @@
     </script>
 </body>
 </html>
+```
