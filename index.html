@@ -1,2658 +1,1821 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#6B705C">
-  <meta name="description" content="Auto-fill, edit, and print Malaysia Airlines iFlight Crew Trip Reports and Catering Checklists.">
-  <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <meta name="apple-mobile-web-app-title" content="MH Flights">
-  <link rel="icon" type="image/svg+xml" href="./icon.svg">
-  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
-  <link rel="apple-touch-icon" href="./icon-192.png">
-  <link rel="manifest" href="./manifest.json">
-  <title>MH Flights</title>
-  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
-  <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-  <style id="dynamic-page-style">
-    @page {
-      size: A5 landscape;
-      margin: 0mm;
-    }
-  </style>
-  <style>
-    /* Cozy Neutral Retreat palette */
-    :root {
-      --primary: #6B705C;
-      --accent: #CB997E;
-      --sand: #DDBEA9;
-      --cream: #FFE8D6;
-      --sage: #B7B7A4;
-      --sage-dark: #A5A58D;
-      --surface: #eeede8;
-      --surface-alt: #f6f6f3;
-      --border: #A5A58D;
-      --border-light: #B7B7A4;
-      --text: #2b2e26;
-      --muted: #5b604e;
-    }
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MH Roster</title>
 
-    html {
-      /* Prevent Android Chrome from auto-inflating table text during print/render */
-      -webkit-text-size-adjust: 100%;
-      text-size-adjust: 100%;
-    }
+    <!-- PWA Meta Tags & Hosted Manifest (for Android Share Target support on GitHub Pages) -->
+    <link id="pwa-manifest-link" rel="manifest" href="./manifest.json">
+    <link id="pwa-favicon-link" rel="icon" type="image/svg+xml" href="">
+    <link id="pwa-apple-icon-link" rel="apple-touch-icon" href="">
+    <meta name="theme-color" content="#6B705C">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="MH Roster">
+    <meta name="description" content="Printable A4, A5 & A6 Landscape MH Roster Calendar PWA with offline storage, local airport timezones, and PDF/Excel roster import.">
 
-    body {
-      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-      color: var(--text);
-      background: var(--sand);
-      margin: 0;
-    }
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
 
-    /* Fix Tailwind Preflight vs html2canvas 1.4.1 FontMetrics baseline bug:
-       html2canvas measures font baselines using a hidden 1x1 <img> probe beside a <span>.
-       Tailwind Preflight sets img { display: block; vertical-align: middle; height: auto; },
-       dropping the probe image onto a new line and shifting ALL rendered text downward. */
-    img:not(.print-page-img) {
-      display: inline-block;
-      vertical-align: baseline;
-      height: revert;
-      max-width: none;
-    }
+    <!-- Google Font: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 
-    /* Sheet Preview Container */
-    .paper-sheet {
-      box-sizing: border-box;
-      background: #ffffff;
-      margin: 0 auto;
-      width: 148mm;
-      min-height: 210mm;
-      padding: 9mm 7.5mm 6.5mm;
-      display: flex;
-      flex-direction: column;
-      box-shadow: 0 10px 30px rgba(75, 79, 64, 0.18);
-      border-radius: 4px;
-      color: var(--text);
-    }
+    <!-- PDF.js for in-browser PDF roster parsing -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 
-    .paper-sheet + .paper-sheet,
-    .catering-sheet {
-      margin-top: 20px;
-    }
+    <!-- SheetJS for direct Excel (.xlsx / .xls / .csv) roster parsing -->
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 
-    /* Side-by-side preview on wide screens when a 2-up layout (A4 or A5) is selected */
-    @media screen and (min-width: 1160px) {
-      .sheets-wrapper.layout-2up {
-        display: grid;
-        grid-template-columns: repeat(2, 148mm);
-        gap: 20px 10px;
-        justify-content: center;
-        align-items: start;
-      }
+    <!-- Dynamic @page print rule updated by JS when switching A4/A5/A6 Landscape -->
+    <style id="dynamic-page-style">
+        @page { size: 210mm 148mm; margin: 0; }
+    </style>
 
-      .sheets-wrapper.layout-2up #cateringPagesContainer {
-        display: contents;
-      }
+    <style>
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+        }
 
-      .sheets-wrapper.layout-2up .paper-sheet,
-      .sheets-wrapper.layout-2up .catering-sheet {
-        margin: 0;
-      }
-    }
+        /* Exact A4, A5 & A6 Landscape Sheet Styling for Screen Preview */
+        .a5-sheet {
+            box-sizing: border-box;
+            background: #ffffff;
+            box-shadow: 0 12px 30px -8px rgba(58, 61, 50, 0.22), 0 0 0 1px rgba(107, 112, 92, 0.14);
+            transition: all 0.25s ease;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
 
-    /* Staging area used solely when printing 2-up (A4 / A5) or resized 1-up (A6) natively */
-    #printStagingContainer {
-      display: none;
-    }
+        .paper-a4.paper-landscape {
+            width: 297mm;
+            height: 210mm;
+            max-width: 100%;
+        }
 
-    /* Sector info strip shown on each generated Catering Checklist page */
-    .catering-sector-bar {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 6px 8px;
-      background: var(--cream);
-      border: 1px solid var(--border);
-      border-left: 3.5px solid var(--accent);
-      padding: 3px 6px;
-      margin-bottom: 6px;
-      font-size: 8.5pt;
-      color: var(--primary);
-    }
+        .paper-a5.paper-landscape {
+            width: 210mm;
+            height: 148mm;
+            max-width: 100%;
+        }
 
-    .catering-sector-pill {
-      background: var(--primary);
-      color: #ffffff;
-      font-weight: 700;
-      font-size: 7.5pt;
-      letter-spacing: 0.04em;
-      padding: 1px 5px;
-      border-radius: 2px;
-      text-transform: uppercase;
-      white-space: nowrap;
-    }
+        .paper-a6.paper-landscape {
+            width: 148mm;
+            height: 105mm;
+            max-width: 100%;
+        }
 
-    .catering-sector-route {
-      font-weight: 800;
-      font-size: 9pt;
-      letter-spacing: 0.03em;
-      line-height: 1.3;
-      color: var(--text);
-      flex: 1;
-      min-width: 0;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
+        /* Responsive scaling on smaller screens so there is no horizontal scrolling */
+        @media screen and (max-width: 1120px) {
+            .paper-a4.paper-landscape {
+                width: 100%;
+                height: auto;
+                min-height: 520px;
+                aspect-ratio: 297 / 210;
+            }
+        }
 
-    .catering-sector-meta {
-      font-size: 7.5pt;
-      font-weight: 600;
-      color: var(--muted);
-      white-space: nowrap;
-    }
+        @media screen and (max-width: 840px) {
+            .paper-a5.paper-landscape {
+                width: 100%;
+                height: auto;
+                min-height: 440px;
+                aspect-ratio: 210 / 148;
+            }
+            .paper-a6.paper-landscape {
+                width: 100%;
+                height: auto;
+                min-height: 360px;
+                aspect-ratio: 148 / 105;
+            }
+        }
 
-    @media screen and (max-width: 640px) {
-      .paper-sheet {
-        width: 100%;
-        min-height: auto;
-        padding: 12px;
-        display: block;
-      }
+        /* On narrow phone screens, allow cells to expand vertically so wrapped times never clip */
+        @media screen and (max-width: 640px) {
+            .a5-sheet {
+                aspect-ratio: auto !important;
+                height: auto !important;
+                overflow: visible;
+            }
+        }
 
-      .form-footer {
-        margin-top: 8px;
-      }
-    }
-
-    /* Booklet blank first page preview (screen only, active for 2-up layouts) */
-    .blank-first-sheet {
-      display: none;
-    }
-
-    .blank-first-sheet + #paperSheet {
-      margin-top: 0;
-    }
-
-    .sheets-wrapper.layout-2up.has-blank-first .blank-first-sheet {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      text-align: center;
-      background: rgba(255, 232, 214, 0.72);
-      border: 1.5px dashed var(--border);
-      box-shadow: none;
-      min-height: 76px;
-      padding: 14px;
-    }
-
-    .sheets-wrapper.layout-2up.has-blank-first .blank-first-sheet + #paperSheet {
-      margin-top: 20px;
-    }
-
-    @media screen and (min-width: 1160px) {
-      .sheets-wrapper.layout-2up.has-blank-first .blank-first-sheet {
-        min-height: 210mm;
-        padding: 12mm;
-      }
-
-      .sheets-wrapper.layout-2up.has-blank-first .blank-first-sheet + #paperSheet {
-        margin-top: 0;
-      }
-    }
-
-    .blank-first-title {
-      font-size: 11pt;
-      font-weight: 800;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-      color: var(--primary);
-    }
-
-    .blank-first-sub {
-      font-size: 8pt;
-      color: var(--muted);
-      margin-top: 4px;
-      line-height: 1.4;
-    }
-
-    /* Catering Checklist Page 2 Styling */
-    .catering-table th {
-      padding: 4.5px 6px;
-      font-size: 9pt;
-    }
-
-    /* Enforce uniform row height across parent and sub-item rows */
-    .catering-table tr:not(.catering-spacer-row) td {
-      height: 26px;
-      padding: 3.5px 6px;
-      font-size: 9pt;
-      line-height: 1.2;
-      vertical-align: middle;
-    }
-
-    .catering-item-label {
-      font-weight: 700;
-      color: var(--primary);
-      background: var(--surface-alt);
-      letter-spacing: 0.03em;
-    }
-
-    /* Visual grouping & indentation for sub-items (e.g. SPECIAL under HOT MEALS) */
-    .catering-table tr.catering-parent-row td {
-      border-bottom: 1px dashed var(--border-light);
-    }
-
-    .catering-table tr.catering-sub-row td {
-      border-top: 1px dashed var(--border-light);
-    }
-
-    .catering-table td.catering-sub-label {
-      font-size: 8.5pt;
-      font-weight: 600;
-      color: var(--muted);
-      background: #ffffff;
-      letter-spacing: 0.03em;
-    }
-
-    /* Wrap sub-item text so the branch sits directly below the parent's first letter
-       without inflating row height or relying on position:relative on a <td> */
-    .catering-sub-inner {
-      position: relative;
-      display: block;
-      padding-left: 15px;
-      line-height: 1.2;
-    }
-
-    .catering-sub-branch {
-      position: absolute;
-      left: 3px;
-      top: 50%;
-      width: 7px;
-      height: 8px;
-      margin-top: -6px;
-      border-left: 1.5px solid var(--sage-dark);
-      border-bottom: 1.5px solid var(--sage-dark);
-      pointer-events: none;
-    }
-
-    /* Open-sided blank spacer row to separate standalone items (e.g. CREW MEAL) */
-    .catering-table tr.catering-spacer-row td {
-      border-left: none;
-      border-right: none;
-      border-top: 1px solid var(--border);
-      border-bottom: 1px solid var(--border);
-      background: transparent;
-      height: 10px;
-      padding: 0;
-      font-size: 1px;
-      line-height: 10px;
-    }
-
-    .catering-check {
-      width: 16px;
-      height: 16px;
-      accent-color: var(--primary);
-      cursor: pointer;
-      vertical-align: middle;
-    }
-
-    .catering-notes {
-      width: 100%;
-      height: 32mm;
-      border: 1px solid var(--border);
-      padding: 6px 8px;
-      font-family: inherit;
-      font-size: 9pt;
-      color: var(--text);
-      resize: none;
-      outline: none;
-      display: block;
-      background: #ffffff;
-    }
-
-    .catering-notes:focus {
-      background: rgba(255, 232, 214, 0.55);
-    }
-
-    /* Form Table Styling */
-    .form-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-end;
-      border-bottom: 2px solid var(--primary);
-      padding-bottom: 3px;
-      margin-bottom: 5px;
-      gap: 6px;
-    }
-
-    .form-title {
-      font-size: 12.5pt;
-      font-weight: 800;
-      letter-spacing: 0.02em;
-      color: var(--primary);
-      margin: 0;
-      line-height: 1.1;
-    }
-
-    .form-subtitle {
-      font-size: 7.5pt;
-      font-weight: 600;
-      color: var(--muted);
-      letter-spacing: 0.05em;
-      text-transform: uppercase;
-      margin-top: 2px;
-    }
-
-    .top-grid {
-      display: grid;
-      grid-template-columns: 1.65fr 1fr;
-      gap: 5px;
-      margin-bottom: 5px;
-    }
-
-    .form-table {
-      width: 100%;
-      border-collapse: collapse;
-      table-layout: fixed;
-    }
-
-    .form-table th,
-    .form-table td {
-      border: 1px solid var(--border);
-      padding: 2.2px 3px;
-      font-size: 8.2pt;
-      line-height: 1.2;
-      vertical-align: middle;
-      text-align: left;
-    }
-
-    .form-table th {
-      background: var(--primary);
-      color: #ffffff;
-      font-weight: 700;
-      font-size: 7.4pt;
-      letter-spacing: 0.04em;
-      text-transform: uppercase;
-      padding: 2.5px 3px;
-    }
-
-    .form-table th.sub-th {
-      background: var(--surface);
-      color: var(--primary);
-      font-size: 6.9pt;
-      font-weight: 700;
-      text-align: center;
-      padding: 1.5px 2px;
-    }
-
-    .details-label {
-      background: var(--surface);
-      color: var(--primary);
-      font-weight: 700;
-      font-size: 7.3pt !important;
-      letter-spacing: 0.03em;
-      text-transform: uppercase;
-      width: 34%;
-    }
-
-    .cabin-row:nth-child(even) td { background: var(--surface-alt); }
-    .self-row td { background: var(--cream) !important; }
-
-    .sector-row-top td { border-bottom: 1px dashed var(--border-light); }
-    .sector-row-bot td { border-top: none; border-bottom: 1.5px solid var(--border); }
-    .sector-alt td { background: var(--surface-alt); }
-    /* Subtle highlight for PAX / Deadhead (PS) sectors whose Catering Checklists are skipped */
-    .sector-pax td { background: rgba(203, 153, 126, 0.14) !important; }
-    .sector-pax .sec-note-input { color: #7a4b32; font-weight: 700; font-style: italic; }
-
-    /* Seamless Editable Inputs */
-    .cell-input {
-      width: 100%;
-      border: none;
-      background: transparent;
-      font-family: inherit;
-      font-size: inherit;
-      font-weight: 600;
-      color: var(--text);
-      padding: 0;
-      margin: 0;
-      outline: none;
-      line-height: 1.25;
-      min-height: 14px;
-    }
-
-    /* Slightly tighter text for long Malaysian crew names and sector remarks so nothing clips */
-    .tech-name-input { font-size: 7.6pt; letter-spacing: -0.01em; }
-    .cabin-name-input { font-size: 7.3pt; letter-spacing: -0.01em; }
-
-    .cell-input:focus {
-      background: rgba(255, 232, 214, 0.72);
-      border-radius: 2px;
-    }
-
-    .cell-input.center { text-align: center; }
-    .cell-input.note { font-weight: 400; color: var(--muted); font-size: 7.2pt; }
-    .cell-input.sec-note-input { font-size: 6.6pt; letter-spacing: -0.01em; }
-
-    .header-input {
-      background: transparent;
-      border: none;
-      border-bottom: 1px solid rgba(255, 232, 214, 0.75);
-      color: #ffffff;
-      font-weight: 700;
-      font-size: 7.4pt;
-      text-align: center;
-      width: 34px;
-      text-transform: uppercase;
-      outline: none;
-    }
-
-    .trip-input {
-      border: none;
-      border-bottom: 1px solid var(--border);
-      font-weight: 700;
-      font-size: 8.3pt;
-      color: var(--text);
-      width: 122px;
-      padding: 0 2px;
-      outline: none;
-      background: transparent;
-    }
-
-    .form-footer {
-      display: flex;
-      justify-content: space-between;
-      font-size: 7pt;
-      color: var(--muted);
-      margin-top: auto;
-      padding-top: 4px;
-    }
-
-    /* Print Rules */
-    @media print {
-      html,
-      body {
-        height: auto !important;
-        min-height: 0 !important;
-        margin: 0 !important;
-        padding: 0 !important;
-        background: #ffffff !important;
-        overflow: visible !important;
-        -webkit-print-color-adjust: exact !important;
-        print-color-adjust: exact !important;
-      }
-      .no-print { display: none !important; }
-
-      /* Prevent Chromium from duplicating table headers mid-page or splitting rows */
-      thead,
-      tfoot {
-        display: table-row-group !important;
-      }
-      table,
-      tr,
-      td,
-      th,
-      .form-table {
-        break-inside: avoid !important;
-        page-break-inside: avoid !important;
-      }
-
-      .paper-sheet {
-        box-shadow: none !important;
-        margin: 0 !important;
-        padding: 0 !important;
-        width: 100% !important;
-        min-height: auto !important;
-        border-radius: 0 !important;
-      }
-      .paper-sheet + .paper-sheet,
-      .catering-sheet {
-        margin-top: 0 !important;
-        page-break-before: always;
-        break-before: page;
-      }
-      body.print-staged .print-outer-wrap,
-      body.print-staged #sheetsWrapper {
-        display: none !important;
-      }
-      body.print-staged #printStagingContainer {
-        display: block !important;
-        margin: 0 !important;
-        padding: 0 !important;
-      }
-
-      /* Responsive 98.5vh cap stops printer-added margins from pushing a blank trailing page */
-      .print-spread {
-        box-sizing: border-box;
-        display: grid !important;
-        grid-template-columns: 1fr 1fr;
-        align-items: stretch;
-        justify-items: stretch;
-        background: #ffffff;
-        width: 100%;
-        height: 98.5vh;
-        margin: 0 auto;
-        padding: 0;
-        overflow: hidden;
-        break-inside: avoid;
-        page-break-inside: avoid;
-        break-after: page;
-        page-break-after: always;
-      }
-      .print-spread.spread-a4 {
-        max-width: 296mm;
-        max-height: 208mm;
-      }
-      .print-spread.spread-a5 {
-        max-width: 209mm;
-        max-height: 146mm;
-      }
-      .print-single {
-        box-sizing: border-box;
-        display: flex !important;
-        align-items: center;
-        justify-content: center;
-        background: #ffffff;
-        width: 100%;
-        height: 98.5vh;
-        margin: 0 auto;
-        padding: 3.5mm 3mm;
-        overflow: hidden;
-        break-inside: avoid;
-        page-break-inside: avoid;
-        break-after: page;
-        page-break-after: always;
-      }
-      .print-single.single-a6 {
-        max-width: 104mm;
-        max-height: 146mm;
-      }
-      .print-single.single-a5-full {
-        max-width: 147mm;
-        max-height: 208mm;
-        padding: 4mm 3.5mm;
-      }
-      .print-single.single-a4-full {
-        max-width: 209mm;
-        max-height: 295mm;
-        padding: 6mm 5mm;
-      }
-      .print-spread:last-child,
-      .print-single:last-child {
-        break-after: auto !important;
-        page-break-after: auto !important;
-      }
-
-      .print-slot {
-        box-sizing: border-box;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        overflow: hidden;
-        background: #ffffff;
-        padding: 3.5mm 3mm;
-        min-width: 0;
-        min-height: 0;
-      }
-      .print-spread.spread-a4 .print-slot {
-        padding: 4mm 3.5mm;
-      }
-      .print-slot:first-child {
-        border-right: 0.25mm dashed #B7B7A4;
-      }
-
-      /* Atomic rasterized page image used by the Print button — cannot split or shift */
-      .print-page-img {
-        max-width: 100% !important;
-        max-height: 100% !important;
-        width: auto !important;
-        height: auto !important;
-        object-fit: contain !important;
-        display: block !important;
-        margin: 0 auto !important;
-      }
-
-      /* Pure-HTML fallback styling used only for synchronous Ctrl+P printing */
-      .print-slot .paper-sheet,
-      .print-slot .catering-sheet,
-      .print-single .paper-sheet,
-      .print-single .catering-sheet {
-        box-sizing: border-box !important;
-        flex: 0 0 auto !important;
-        width: 148mm !important;
-        height: 210mm !important;
-        min-height: 210mm !important;
-        padding: 9mm 7.5mm 6.5mm !important;
-        margin: 0 !important;
-        display: flex !important;
-        flex-direction: column !important;
-        box-shadow: none !important;
-        border-radius: 0 !important;
-        overflow: hidden !important;
-        page-break-before: auto !important;
-        break-before: auto !important;
-        transform-origin: center center !important;
-      }
-      .print-spread.spread-a4 .print-slot .paper-sheet,
-      .print-spread.spread-a4 .print-slot .catering-sheet {
-        transform: scale(0.95);
-      }
-      .print-spread.spread-a5 .print-slot .paper-sheet,
-      .print-spread.spread-a5 .print-slot .catering-sheet {
-        transform: scale(0.66);
-      }
-      .print-single.single-a6 .paper-sheet,
-      .print-single.single-a6 .catering-sheet {
-        transform: scale(0.66);
-      }
-      .print-single.single-a5-full .paper-sheet,
-      .print-single.single-a5-full .catering-sheet {
-        transform: scale(0.94);
-      }
-      .print-single.single-a4-full .paper-sheet,
-      .print-single.single-a4-full .catering-sheet {
-        transform: scale(1.34);
-      }
-      .cell-input:focus,
-      .catering-notes:focus { background: transparent !important; }
-    }
-  </style>
+        /* Print Media Rules: Output exact physical A4, A5 or A6 Landscape dimensions with zero margins */
+        @media print {
+            html, body {
+                margin: 0 !important;
+                padding: 0 !important;
+                background: #ffffff !important;
+                width: 100%;
+                height: 100%;
+            }
+            .no-print {
+                display: none !important;
+            }
+            .print-wrapper {
+                padding: 0 !important;
+                margin: 0 !important;
+                display: block !important;
+            }
+            .a5-sheet {
+                box-shadow: none !important;
+                border: none !important;
+                border-radius: 0 !important;
+                margin: 0 !important;
+                padding: 5mm !important;
+                page-break-after: avoid;
+                page-break-inside: avoid;
+            }
+            .paper-a4.paper-landscape {
+                width: 297mm !important;
+                height: 210mm !important;
+                padding: 8mm !important;
+            }
+            .paper-a5.paper-landscape {
+                width: 210mm !important;
+                height: 148mm !important;
+                padding: 5mm !important;
+            }
+            .paper-a6.paper-landscape {
+                width: 148mm !important;
+                height: 105mm !important;
+                padding: 3.5mm !important;
+            }
+        }
+    </style>
 </head>
-<body class="min-h-screen pb-10">
+<body class="bg-[#DDBEA9] text-[#3A3D32] min-h-screen flex flex-col items-center pb-8">
 
-  <!-- Control Toolbar (hidden when printing) -->
-  <header class="no-print bg-[#6B705C] text-white shadow-md sticky top-0 z-20">
-    <div class="max-w-5xl mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
-      <div class="flex items-center gap-2.5">
-        <div class="w-8 h-8 rounded-md bg-[#FFE8D6]/20 border border-[#FFE8D6]/30 text-[#FFE8D6] flex items-center justify-center font-extrabold text-sm tracking-wider">MH</div>
-        <div>
-          <h1 class="text-sm sm:text-base font-bold leading-tight text-[#FFE8D6]">Flight Details</h1>
-          <p class="hidden sm:block text-xs text-[#FFE8D6]/85">iFlight PDF &rarr; Auto-fill, Print &amp; Save PDF</p>
+    <!-- Hidden SVG Template for Favicon & PWA PNG Icon Export -->
+    <svg id="app-brand-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" class="hidden" aria-hidden="true">
+        <defs>
+            <clipPath id="iconClip">
+                <rect x="0" y="0" width="512" height="512" rx="112"/>
+            </clipPath>
+        </defs>
+        <g clip-path="url(#iconClip)">
+            <rect width="512" height="512" fill="#6B705C"/>
+            <circle cx="448" cy="448" r="240" fill="#5D6250"/>
+            <g transform="rotate(-5 246 270)">
+                <rect x="108" y="138" width="276" height="264" rx="28" fill="#FFFDF9"/>
+                <path d="M108 166 C108 150.5 120.5 138 136 138 H356 C371.5 138 384 150.5 384 166 V196 H108 Z" fill="#FFE8D6"/>
+                <rect x="134" y="218" width="44" height="36" rx="10" fill="#EFECE6"/>
+                <rect x="194" y="218" width="44" height="36" rx="10" fill="#A5A58D"/>
+                <rect x="254" y="218" width="44" height="36" rx="10" fill="#EFECE6"/>
+                <rect x="314" y="218" width="44" height="36" rx="10" fill="#DDBEA9"/>
+                <rect x="134" y="272" width="44" height="36" rx="10" fill="#EFECE6"/>
+                <rect x="194" y="272" width="44" height="36" rx="10" fill="#EFECE6"/>
+                <rect x="254" y="272" width="44" height="36" rx="10" fill="#6B705C"/>
+                <rect x="314" y="272" width="44" height="36" rx="10" fill="#EFECE6"/>
+                <rect x="134" y="326" width="44" height="36" rx="10" fill="#CB997E"/>
+                <rect x="194" y="326" width="44" height="36" rx="10" fill="#EFECE6"/>
+                <rect x="254" y="326" width="44" height="36" rx="10" fill="#EFECE6"/>
+                <rect x="314" y="326" width="44" height="36" rx="10" fill="#A5A58D"/>
+            </g>
+            <circle cx="242" cy="134" r="28" fill="#CB997E"/>
+            <circle cx="242" cy="134" r="13" fill="#FFE8D6"/>
+            <path d="M 96 314 C 66 376, 188 410, 336 212" fill="none" stroke="#6B705C" stroke-width="28" stroke-linecap="round"/>
+            <path d="M 96 314 C 66 376, 188 410, 336 212" fill="none" stroke="#CB997E" stroke-width="16" stroke-linecap="round"/>
+            <g transform="translate(384 166) rotate(-40) scale(1.15)">
+                <path d="M 52 0 C 52 -7, 42 -11, 28 -11 L 8 -11 L -18 -54 L -32 -54 L -16 -11 L -38 -11 L -50 -26 L -60 -26 L -52 0 L -60 26 L -50 26 L -38 11 L -16 11 L -32 54 L -18 54 L 8 11 L 28 11 C 42 11, 52 7, 52 0 Z" fill="#FFFDF9" stroke="#6B705C" stroke-width="14" stroke-linejoin="round" paint-order="stroke"/>
+            </g>
+        </g>
+    </svg>
+
+    <!-- Hidden File Input for Roster PDF / Excel -->
+    <input id="roster-file-input" type="file" accept=".pdf,.xlsx,.xls,.csv,application/pdf" class="hidden" onchange="handleRosterUpload(event)">
+
+    <!-- Full-Width Olive Top Navigation Bar (Uniform with MH Flight Details PWA) -->
+    <header class="no-print w-full bg-[#6B705C] text-[#FFFDF9] shadow-sm sticky top-0 z-30">
+        <div class="w-full max-w-5xl mx-auto px-3 sm:px-5 py-2.5 flex items-center justify-between gap-2">
+            <!-- Left: MH Badge & App Title -->
+            <div class="flex items-center gap-2.5 min-w-0">
+                <button type="button" onclick="downloadPWAIcons()" title="Click to download PWA icons (icon-192.png & icon-512.png)" class="w-9 h-9 rounded-lg bg-[#7F8470] border border-[#9DA28E] text-[#FFFDF9] font-extrabold text-sm tracking-tight flex items-center justify-center shrink-0 hover:bg-[#8C917D] active:scale-95 transition cursor-pointer" aria-label="MH Badge - Download PWA Icons">
+                    MH
+                </button>
+                <div class="min-w-0">
+                    <h1 class="text-sm sm:text-base font-bold text-[#FFFDF9] leading-tight truncate">Roster Calendar</h1>
+                </div>
+            </div>
+
+            <!-- Right: Primary Action Buttons -->
+            <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                <button type="button" onclick="document.getElementById('roster-file-input').click()" class="px-2.5 sm:px-3.5 py-2 rounded-lg bg-[#CB997E] hover:bg-[#BE896D] text-[#2C2F24] text-xs sm:text-sm font-bold shadow-sm transition cursor-pointer whitespace-nowrap">
+                    Upload PDF
+                </button>
+                <button type="button" onclick="printCalendar()" class="px-2.5 sm:px-3.5 py-2 rounded-lg bg-[#7F8470]/80 hover:bg-[#8C917D] text-[#FFFDF9] border border-[#9DA28E] text-xs sm:text-sm font-semibold transition cursor-pointer whitespace-nowrap">
+                    <span id="btn-print-label">Print</span>
+                </button>
+                <button type="button" onclick="clearOfflineCache()" title="Clear saved roster and offline cache" class="px-2.5 sm:px-3 py-2 rounded-lg bg-[#5A5F4D]/80 hover:bg-[#4F5443] text-[#FFE8D6] border border-[#9DA28E]/80 text-xs sm:text-sm font-semibold transition cursor-pointer whitespace-nowrap">
+                    Clear
+                </button>
+            </div>
         </div>
-      </div>
+    </header>
 
-      <div class="flex items-center gap-2">
-        <label class="inline-flex items-center gap-1.5 bg-[#CB997E] hover:bg-[#bc886c] text-[#2b2e26] font-semibold text-xs sm:text-sm px-3 py-1.5 rounded-md cursor-pointer transition whitespace-nowrap">
-          <span>Upload PDF</span>
-          <input id="pdfInput" type="file" accept="application/pdf,.pdf" class="hidden">
-        </label>
-
-        <button id="btnSavePdf" type="button" class="bg-[#B7B7A4] hover:bg-[#A5A58D] text-[#2b2e26] font-semibold text-xs sm:text-sm px-3 py-1.5 rounded-md transition whitespace-nowrap">
-          Save PDF
-        </button>
-
-        <button id="btnPrint" type="button" class="bg-[#FFE8D6]/15 hover:bg-[#FFE8D6]/25 border border-[#FFE8D6]/25 text-[#FFE8D6] text-xs sm:text-sm font-medium px-3 py-1.5 rounded-md transition whitespace-nowrap">
-          Print
-        </button>
-      </div>
-    </div>
-  </header>
-
-  <!-- Status & Drop Zone -->
-  <div class="no-print max-w-5xl mx-auto px-4 mt-3 mb-2">
-    <div id="dropZone" class="border-2 border-dashed border-[#A5A58D] bg-[#FFE8D6]/80 hover:bg-[#FFE8D6] rounded-lg px-3 py-2.5 text-center transition cursor-pointer">
-      <p class="text-xs sm:text-sm text-[#3c4034] font-medium">
-        Drop your <span class="font-bold text-[#6B705C]">iFlight Trip PDF</span> here, or tap any cell to edit.
-      </p>
-      <p id="statusText" class="text-xs text-[#5b604e] mt-0.5">Ready. Upload an iFlight PDF or type directly into the form.</p>
-    </div>
-  </div>
-
-  <!-- Simplified Print Layout Options -->
-  <div class="no-print max-w-5xl mx-auto px-4 mb-3 flex flex-wrap items-center justify-center gap-2.5">
-    <label class="inline-flex items-center gap-2 text-xs font-semibold text-[#5b604e] bg-[#FFE8D6]/90 border border-[#A5A58D] rounded-full pl-3 pr-1.5 py-1 shadow-sm">
-      <span>Paper</span>
-      <select id="pageSizeSelect" aria-label="Paper size and layout" class="text-xs font-bold text-[#2b2e26] bg-[#DDBEA9]/65 hover:bg-[#DDBEA9] rounded-full px-2.5 py-1 outline-none cursor-pointer transition">
-        <option value="a4">A4 &mdash; Booklet</option>
-        <option value="a4-full">A4 &mdash; Full Page</option>
-        <option value="a5">A5 &mdash; Booklet</option>
-        <option value="a5-full">A5 &mdash; Full Page</option>
-        <option value="a6">A6 &mdash; Full Page</option>
-      </select>
-    </label>
-
-    <label id="blankFirstToggleWrap" class="inline-flex items-center gap-1.5 text-xs font-semibold text-[#2b2e26] bg-[#FFE8D6]/90 hover:bg-[#FFE8D6] border border-[#A5A58D] rounded-full px-3 py-1.5 shadow-sm cursor-pointer transition select-none" title="Adds a blank page before Page 1 for Booklet printing">
-      <input id="chkBlankFirst" type="checkbox" class="w-3.5 h-3.5 accent-[#6B705C] cursor-pointer" checked>
-      <span>Blank p.1 (booklet)</span>
-    </label>
-  </div>
-
-  <!-- Printable Form Sheet -->
-  <div class="px-2 sm:px-4 print-outer-wrap">
-    <div id="sheetsWrapper" class="sheets-wrapper">
-    <!-- On-screen placeholder representing the blank booklet cover page (excluded directly from print; real blank slot added during 2-up print/PDF export) -->
-    <div id="blankFirstSheet" class="paper-sheet blank-first-sheet no-print" aria-hidden="true">
-      <div>
-        <div class="blank-first-title">Blank Page</div>
-        <div class="blank-first-sub">Booklet front / left half of Sheet 1<br>(prints completely blank)</div>
-      </div>
-    </div>
-    <main id="paperSheet" class="paper-sheet">
-      <div class="form-header">
-        <div>
-          <h2 class="form-title">FLIGHT &amp; CREW DETAILS</h2>
-          <div class="form-subtitle">Malaysia Airlines (MH) &mdash; Crew &amp; Sector Log</div>
+    <!-- Main Controls Container (Dropzone + Pill Options) -->
+    <div class="no-print w-full max-w-5xl px-3 sm:px-5 pt-3.5 pb-3 flex flex-col items-center gap-3">
+        <!-- Dashed Peach Drop Zone Banner -->
+        <div id="drop-zone"
+             onclick="document.getElementById('roster-file-input').click()"
+             ondragover="handleDragOver(event)"
+             ondragleave="handleDragLeave(event)"
+             ondrop="handleDrop(event)"
+             class="w-full max-w-2xl bg-[#FFE8D6] hover:bg-[#FDE0C9] border-2 border-dashed border-[#A5A58D] rounded-xl px-4 py-3 text-center cursor-pointer transition">
+            <p class="text-xs sm:text-sm font-medium text-[#3A3D32]">
+                Drop your <strong class="font-bold text-[#5C493A]">MH Roster PDF / Excel</strong> here, or tap to upload.
+            </p>
+            <p id="drop-zone-subtext" class="text-[11px] sm:text-xs text-[#6B705C] mt-1">
+                Saved offline on this device • Landscape print ready.
+            </p>
         </div>
-        <div class="text-xs font-bold text-[#6B705C] flex items-baseline gap-1">
-          <span>TRIP:</span>
-          <input id="fTripRef" class="trip-input" type="text" value="" placeholder="e.g. 156-01/27072026/C">
+
+        <!-- Status Notification Banner (Appears on Upload / Error) -->
+        <div id="status-banner" class="hidden w-full max-w-2xl rounded-xl border px-4 py-2 text-xs sm:text-sm font-medium flex items-center justify-between gap-3">
+            <span id="status-message"></span>
+            <button type="button" onclick="hideStatus()" class="text-current opacity-70 hover:opacity-100 font-bold px-1.5 cursor-pointer" aria-label="Dismiss">&times;</button>
         </div>
-      </div>
 
-      <!-- Top Grid: Tech Crew & Briefing Details -->
-      <div class="top-grid">
-        <table class="form-table">
-          <thead>
-            <tr>
-              <th style="width: 19%; text-align: center;">Rank</th>
-              <th style="width: 81%;">Tech Crew Name</th>
-            </tr>
-          </thead>
-          <tbody id="techCrewBody"></tbody>
-        </table>
+        <!-- Uniform Cream Pill Controls Row -->
+        <div class="flex flex-wrap items-center justify-center gap-2 sm:gap-2.5">
+            <!-- Paper Size Pill Dropdown -->
+            <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#FFE8D6] border border-[#B7B7A4] shadow-xs text-xs sm:text-sm text-[#3A3D32]">
+                <label for="paper-size-select" class="font-medium text-[#5C493A]">Paper</label>
+                <select id="paper-size-select" onchange="setPaperSize(this.value)" class="bg-[#DDBEA9]/70 hover:bg-[#DDBEA9] text-[#3A3D32] font-semibold text-xs sm:text-sm rounded-full px-2.5 py-0.5 border-0 focus:outline-none focus:ring-2 focus:ring-[#6B705C] cursor-pointer">
+                    <option value="a4">A4 — Landscape</option>
+                    <option value="a5" selected>A5 — Landscape</option>
+                    <option value="a6">A6 — Landscape</option>
+                </select>
+            </div>
 
-        <table class="form-table">
-          <thead>
-            <tr>
-              <th colspan="2">Briefing Details</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td class="details-label">Day</td>
-              <td><input id="fDay" class="cell-input" type="text"></td>
-            </tr>
-            <tr>
-              <td class="details-label">Date</td>
-              <td><input id="fDate" class="cell-input" type="text"></td>
-            </tr>
-            <tr>
-              <td class="details-label">Rep</td>
-              <td><input id="fRep" class="cell-input" type="text"></td>
-            </tr>
-            <tr>
-              <td class="details-label">Room</td>
-              <td><input id="fRoom" class="cell-input" type="text"></td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+            <!-- Show Times Checkbox Pill -->
+            <label class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#FFE8D6] hover:bg-[#FDE0C9] border border-[#B7B7A4] shadow-xs text-xs sm:text-sm font-medium text-[#3A3D32] cursor-pointer select-none">
+                <input id="chk-show-times" type="checkbox" checked onchange="toggleFlightNumbers()" class="w-4 h-4 rounded accent-[#6B705C] cursor-pointer">
+                <span>Show Times</span>
+            </label>
 
-      <!-- Cabin Crew Table -->
-      <div style="margin-bottom: 6px;">
-        <table class="form-table">
-          <thead>
-            <tr>
-              <th style="width: 8%; text-align: center;">Pos</th>
-              <th style="width: 52%;">Cabin Crew Name</th>
-              <th style="width: 11%; text-align: center;">
-                Stn 1:<br><input id="fStn1" class="header-input" type="text" value="">
-              </th>
-              <th style="width: 11%; text-align: center;">
-                Stn 2:<br><input id="fStn2" class="header-input" type="text" value="">
-              </th>
-              <th style="width: 18%; text-align: center;">Notes</th>
-            </tr>
-          </thead>
-          <tbody id="cabinCrewBody"></tbody>
-        </table>
-      </div>
+            <!-- Local Timezone Checkbox Pill -->
+            <label class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#FFE8D6] hover:bg-[#FDE0C9] border border-[#B7B7A4] shadow-xs text-xs sm:text-sm font-medium text-[#3A3D32] cursor-pointer select-none">
+                <input id="chk-local-time" type="checkbox" checked onchange="setTimezoneMode(this.checked)" class="w-4 h-4 rounded accent-[#6B705C] cursor-pointer">
+                <span>Local Time</span>
+            </label>
+        </div>
+    </div>
 
-      <!-- Sector & Duty Log -->
-      <div>
-        <table class="form-table">
-          <thead>
-            <tr>
-              <th rowspan="2" style="width: 8%; text-align: center;">MH</th>
-              <th colspan="2" style="width: 16%; text-align: center;">Sector</th>
-              <th colspan="2" style="width: 25%; text-align: center;">Time (S/A)</th>
-              <th rowspan="2" style="width: 11%; text-align: center;">FDP</th>
-              <th rowspan="2" style="width: 10%; text-align: center;">Rest</th>
-              <th rowspan="2" style="width: 10%; text-align: center;">A/C</th>
-              <th rowspan="2" style="width: 9%; text-align: center;">Bay</th>
-              <th rowspan="2" style="width: 11%; text-align: center;">Load</th>
-            </tr>
-            <tr>
-              <th class="sub-th">Dep</th>
-              <th class="sub-th">Arr</th>
-              <th class="sub-th">Dep</th>
-              <th class="sub-th">Arr</th>
-            </tr>
-          </thead>
-          <tbody id="sectorBody"></tbody>
-        </table>
-      </div>
+    <!-- Main Printable Sheet (A4, A5 or A6 Landscape) -->
+    <main class="print-wrapper w-full px-3 sm:px-5 flex justify-center">
+        <section id="a5-sheet" class="a5-sheet paper-a5 paper-landscape rounded-xl p-3.5 sm:p-4">
 
-      <div class="form-footer">
-        <span>Auto-filled from iFlight Report &bull; 2357971</span>
-        <span id="p1FooterCount">Page 1 of 2 &bull; 24-Hour Time Format</span>
-      </div>
+            <!-- Calendar Header -->
+            <div class="flex items-end justify-between border-b-2 border-[#6B705C] pb-2 mb-2 shrink-0 gap-2">
+                <div>
+                    <div class="flex items-baseline gap-2">
+                        <h2 id="cal-month-title" class="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#6B705C] leading-none">MONTH</h2>
+                        <span id="cal-year-title" class="text-xl sm:text-2xl font-light text-[#A5A58D] leading-none">2026</span>
+                    </div>
+                    <p id="cal-crew-subtitle" class="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-[#6B705C] mt-1 empty:hidden"></p>
+                </div>
+
+                <!-- Compact Legend (Cozy Neutral Retreat Palette) -->
+                <div class="flex flex-wrap items-center justify-end gap-x-2.5 gap-y-1 text-[9px] sm:text-[10px] font-semibold text-[#6B705C]">
+                    <span class="inline-flex items-center gap-1">
+                        <span class="w-2.5 h-2.5 rounded-sm bg-[#A5A58D] inline-block"></span>Day Trip
+                    </span>
+                    <span class="inline-flex items-center gap-1">
+                        <span class="w-2.5 h-2.5 rounded-sm bg-[#6B705C] inline-block"></span>Fly Out
+                    </span>
+                    <span class="inline-flex items-center gap-1">
+                        <span class="w-2.5 h-2.5 rounded-sm bg-[#FFE8D6] border border-[#DDBEA9] inline-block"></span>Away
+                    </span>
+                    <span class="inline-flex items-center gap-1">
+                        <span class="w-2.5 h-2.5 rounded-sm bg-[#CB997E] inline-block"></span>Home
+                    </span>
+                </div>
+            </div>
+
+            <!-- Weekday Headers -->
+            <div id="weekday-headers" class="grid grid-cols-7 gap-1 sm:gap-1.5 mb-1 shrink-0"></div>
+
+            <!-- Dynamic Calendar Days Grid -->
+            <div id="calendar-grid" class="grid grid-cols-7 gap-1 sm:gap-1.5 flex-1"></div>
+
+            <!-- Footer Airport Code Legend -->
+            <footer class="mt-2 pt-1.5 border-t border-[#DDBEA9]/70 flex items-center justify-between gap-2 text-[9px] sm:text-[10px] text-[#6B705C] shrink-0">
+                <span id="airport-legend" class="truncate font-medium">Upload a Roster PDF or Excel file to load flights</span>
+                <span id="timezone-footer-label" class="shrink-0 font-semibold text-[#A5A58D]">Local Time</span>
+            </footer>
+
+        </section>
     </main>
 
-    <!-- Dynamically generated Catering Checklist pages (one per active sector) -->
-    <div id="cateringPagesContainer"></div>
-    </div>
-  </div>
+    <!-- Helpful Print Tip (Hidden when Printing) -->
+    <p class="no-print mt-4 px-4 text-xs text-[#5C493A] text-center max-w-xl">
+        Print tip: Select <strong id="print-tip-size">A5 Landscape (210 × 148 mm)</strong>, scale <strong>100%</strong>, margins <strong>None</strong>, and enable <strong>Background graphics</strong>.
+    </p>
 
-  <!-- Staging container populated only during native staged printing (A4 2-up / A6 resized 1-up) -->
-  <div id="printStagingContainer" aria-hidden="true"></div>
-
-  <script>
-    (function () {
-      // Run PDF.js in-thread (no cross-origin Worker) for maximum compatibility
-
-      const TECH_ROWS = 4;
-      const CABIN_ROWS = 11;
-      const SECTOR_ROWS = 4;
-      const CATERING_ITEMS = [
-        { label: "TRAYS" },
-        { label: "HOT MEALS" },
-        { label: "SPECIAL", isSub: true },
-        { label: "GARNISH", isSub: true },
-        { label: "BAKERY" },
-        { isSpacer: true },
-        { label: "CREW MEAL" },
-        { isSpacer: true },
-        { label: "ATO" },
-        { label: "KIB" },
-        { label: "PEANUTS" },
-        { isSpacer: true },
-        { label: "SATAY" },
-        { label: "CONDIMENTS", isSub: true },
-        { label: "SKY NOODLE" },
-        { label: "CONDIMENTS", isSub: true }
-      ];
-
-      // Supported print & PDF export layouts:
-      // - A4 landscape: 2 form pages side-by-side (each half = A5, 148.5 × 210 mm)
-      // - A4 portrait:  1 full form page scaled to fill sheet (210 × 297 mm)
-      // - A5 landscape: 2 form pages side-by-side resized to fit (each half = A6, 105 × 148 mm)
-      // - A5 portrait:  1 full form page centered with safe margins (148 × 210 mm)
-      // - A6 portrait:  1 form page resized proportionally to fit (105 × 148 mm)
-      const PAGE_CONFIGS = {
-        "a4-full": {
-          label: "A4",
-          fileTag: "A4_1up",
-          orientation: "portrait",
-          format: "a4",
-          pageW: 210,
-          pageH: 297,
-          perSheet: 1,
-          scaleToFit: true,
-          fullPage: true,
-          slotPadX: 5,
-          slotPadY: 6,
-          cssPage: "@page { size: A4 portrait; margin: 0mm; }"
-        },
-        a4: {
-          label: "A4",
-          orientation: "landscape",
-          format: "a4",
-          pageW: 297,
-          pageH: 210,
-          perSheet: 2,
-          scaleToFit: false,
-          slotPadX: 3.2,
-          slotPadY: 4,
-          cssPage: "@page { size: A4 landscape; margin: 0mm; }"
-        },
-        a5: {
-          label: "A5",
-          orientation: "landscape",
-          format: "a5",
-          pageW: 210,
-          pageH: 148,
-          perSheet: 2,
-          scaleToFit: true,
-          slotPadX: 3,
-          slotPadY: 3.4,
-          cssPage: "@page { size: A5 landscape; margin: 0mm; }"
-        },
-        "a5-full": {
-          label: "A5",
-          fileTag: "A5_1up",
-          orientation: "portrait",
-          format: "a5",
-          pageW: 148,
-          pageH: 210,
-          perSheet: 1,
-          scaleToFit: true,
-          slotPadX: 3.5,
-          slotPadY: 4,
-          cssPage: "@page { size: A5 portrait; margin: 0mm; }"
-        },
-        a6: {
-          label: "A6",
-          orientation: "portrait",
-          format: "a6",
-          pageW: 105,
-          pageH: 148,
-          perSheet: 1,
-          scaleToFit: true,
-          slotPadX: 3,
-          slotPadY: 3.4,
-          cssPage: "@page { size: A6 portrait; margin: 0mm; }"
-        }
-      };
-
-      const techBody = document.getElementById("techCrewBody");
-      const cabinBody = document.getElementById("cabinCrewBody");
-      const sectorBody = document.getElementById("sectorBody");
-      const cateringContainer = document.getElementById("cateringPagesContainer");
-      const sheetsWrapper = document.getElementById("sheetsWrapper");
-      const printStagingContainer = document.getElementById("printStagingContainer");
-      const pageSizeSelect = document.getElementById("pageSizeSelect");
-      const chkBlankFirst = document.getElementById("chkBlankFirst");
-      const blankFirstToggleWrap = document.getElementById("blankFirstToggleWrap");
-      const dynamicPageStyle = document.getElementById("dynamic-page-style");
-      const p1FooterCount = document.getElementById("p1FooterCount");
-      const statusText = document.getElementById("statusText");
-
-      // Preserves entered checklist values per sector slot while editing Page 1 sectors
-      let cateringState = {};
-      let selectedPageSize = "a5";
-      let includeBlankFirstPage = true;
-
-      /**
-       * Returns true when a blank page should be inserted before Page 1
-       * (applies to 2-up booklet layouts: A4 and A5).
-       */
-      function shouldInsertBlankFirstPage() {
-        const cfg = PAGE_CONFIGS[selectedPageSize] || PAGE_CONFIGS.a5;
-        return Boolean(includeBlankFirstPage && cfg.perSheet === 2);
-      }
-
-      /**
-       * Formats a raw flight number with an MH prefix if not already present.
-       */
-      function formatFlightCode(rawMh) {
-        const val = (rawMh || "").trim().toUpperCase();
-        if (!val) return "";
-        return /^MH/.test(val) ? val : "MH" + val;
-      }
-
-      /**
-       * Detects whether a sector note marks a PAX / deadhead (PS) leg so its
-       * Catering Checklist page is automatically skipped.
-       */
-      function isPaxNote(noteText) {
-        const txt = (noteText || "").trim();
-        if (!txt) return false;
-        return /\b(PAX|DEADHEAD|DHD)\b/i.test(txt) || /(?:^|[|•\-\s])PS(?=$|[|•\-\s,:/])/i.test(txt);
-      }
-
-      /**
-       * Reads all Page 1 sector rows that contain a flight number or airport code,
-       * tagging PAX / deadhead legs based on their sector note.
-       */
-      function getActiveSectors() {
-        const active = [];
-        for (let i = 0; i < SECTOR_ROWS; i++) {
-          const mh = (document.querySelector('[data-sec-mh="' + i + '"]')?.value || "").trim();
-          const dep = (document.querySelector('[data-sec-dep="' + i + '"]')?.value || "").trim().toUpperCase();
-          const arr = (document.querySelector('[data-sec-arr="' + i + '"]')?.value || "").trim().toUpperCase();
-          const timeDep = (document.querySelector('[data-sec-tdep="' + i + '"]')?.value || "").trim();
-          const acTop = (document.querySelector('[data-sec-actop="' + i + '"]')?.value || "").trim().toUpperCase();
-          const acBot = (document.querySelector('[data-sec-acbot="' + i + '"]')?.value || "").trim().toUpperCase();
-          const noteBot = (document.querySelector('[data-sec-note="' + i + '"]')?.value || "").trim();
-          if (mh || dep || arr) {
-            active.push({
-              index: i,
-              mh,
-              dep,
-              arr,
-              timeDep,
-              acTop,
-              acBot,
-              noteBot,
-              isPax: isPaxNote(noteBot),
-              isBlank: false
-            });
-          }
-        }
-        return active;
-      }
-
-      /**
-       * Saves the current input values of a rendered Catering Checklist sheet
-       * into cateringState so edits survive sector updates.
-       */
-      function saveCateringSheetState(sheet) {
-        const sectorIdx = sheet.getAttribute("data-sector-index");
-        if (sectorIdx === null) return;
-        const entry = { first: {}, second: {}, checks: {}, notes: "" };
-        sheet.querySelectorAll("[data-cat-first]").forEach((el) => {
-          entry.first[el.getAttribute("data-cat-first")] = el.value;
-        });
-        sheet.querySelectorAll("[data-cat-second]").forEach((el) => {
-          entry.second[el.getAttribute("data-cat-second")] = el.value;
-        });
-        sheet.querySelectorAll("[data-cat-check]").forEach((el) => {
-          entry.checks[el.getAttribute("data-cat-check")] = el.checked;
-        });
-        const notesEl = sheet.querySelector("[data-cat-notes]");
-        if (notesEl) entry.notes = notesEl.value;
-        cateringState[sectorIdx] = entry;
-      }
-
-      /**
-       * Builds the Catering Checklist rows inside a given tbody, grouping
-       * sub-items (e.g. SPECIAL and GARNISH under HOT MEALS) beneath their parent row
-       * and rendering blank spacer rows around standalone items.
-       */
-      function buildCateringRows(tbody, saved) {
-        tbody.innerHTML = "";
-        let lastParentLabel = "";
-        CATERING_ITEMS.forEach((item, idx) => {
-          const tr = document.createElement("tr");
-          if (item.isSpacer) {
-            tr.className = "catering-spacer-row";
-            tr.setAttribute("aria-hidden", "true");
-            tr.innerHTML = '<td colspan="4">&nbsp;</td>';
-            tbody.appendChild(tr);
-            return;
-          }
-
-          const nextItem = CATERING_ITEMS[idx + 1];
-          const isSub = Boolean(item.isSub);
-
-          if (!isSub) {
-            lastParentLabel = item.label;
-          } else {
-            tr.classList.add("catering-sub-row");
-          }
-
-          // Keep dashed dividers between consecutive sub-rows inside the same group
-          if (nextItem && nextItem.isSub) {
-            tr.classList.add("catering-parent-row");
-          }
-
-          const labelCell = isSub
-            ? '<td class="catering-sub-label"><span class="catering-sub-inner"><span class="catering-sub-branch" aria-hidden="true"></span>' + item.label + '</span></td>'
-            : '<td class="catering-item-label">' + item.label + '</td>';
-
-          const ariaLabel = isSub && lastParentLabel
-            ? lastParentLabel + " - " + item.label + " checked"
-            : item.label + " checked";
-
-          tr.innerHTML =
-            labelCell +
-            '<td><input class="cell-input center" data-cat-first="' + idx + '" type="text"></td>' +
-            '<td><input class="cell-input center" data-cat-second="' + idx + '" type="text"></td>' +
-            '<td style="text-align: center;"><input class="catering-check" data-cat-check="' + idx + '" type="checkbox" aria-label="' + ariaLabel + '"></td>';
-
-          if (saved) {
-            const firstEl = tr.querySelector("[data-cat-first]");
-            const secondEl = tr.querySelector("[data-cat-second]");
-            const checkEl = tr.querySelector("[data-cat-check]");
-            if (firstEl && saved.first && saved.first[idx] !== undefined) firstEl.value = saved.first[idx];
-            if (secondEl && saved.second && saved.second[idx] !== undefined) secondEl.value = saved.second[idx];
-            if (checkEl && saved.checks && saved.checks[idx] !== undefined) checkEl.checked = Boolean(saved.checks[idx]);
-          }
-
-          tbody.appendChild(tr);
-        });
-      }
-
-      /**
-       * Creates a standalone A5 Catering Checklist sheet element for a single sector slot.
-       */
-      function createCateringSheet(sectorIdx) {
-        const saved = cateringState[String(sectorIdx)] || null;
-        const section = document.createElement("section");
-        section.id = "cateringSheet-" + sectorIdx;
-        section.className = "paper-sheet catering-sheet";
-        section.setAttribute("data-sector-index", String(sectorIdx));
-        section.setAttribute("aria-label", "Catering Checklist - Sector " + (sectorIdx + 1));
-
-        section.innerHTML =
-          '<div class="form-header">' +
-            '<div>' +
-              '<h2 class="form-title">CATERING CHECKLIST</h2>' +
-              '<div class="form-subtitle">Malaysia Airlines (MH) &mdash; Galley &amp; Uplift Check</div>' +
-            '</div>' +
-            '<div class="text-xs font-bold text-[#6B705C] flex items-baseline gap-1">' +
-              '<span>TRIP:</span>' +
-              '<input id="fTripRefCat-' + sectorIdx + '" class="trip-input catering-trip-input" type="text" value="" placeholder="e.g. 156-01/27072026/C">' +
-            '</div>' +
-          '</div>' +
-          '<div class="catering-sector-bar">' +
-            '<span class="catering-sector-pill" data-cat-pill>SECTOR ' + (sectorIdx + 1) + '</span>' +
-            '<span class="catering-sector-route" data-cat-route></span>' +
-            '<span class="catering-sector-meta" data-cat-meta></span>' +
-          '</div>' +
-          '<table class="form-table catering-table" style="margin-bottom: 10px;">' +
-            '<thead>' +
-              '<tr>' +
-                '<th style="width: 36%;">Item</th>' +
-                '<th style="width: 27%; text-align: center;">First</th>' +
-                '<th style="width: 27%; text-align: center;">Second</th>' +
-                '<th style="width: 10%; text-align: center;">&#10003;</th>' +
-              '</tr>' +
-            '</thead>' +
-            '<tbody class="catering-body"></tbody>' +
-          '</table>' +
-          '<div>' +
-            '<div style="background: var(--primary); color: #ffffff; font-weight: 700; font-size: 8pt; letter-spacing: 0.04em; text-transform: uppercase; padding: 3px 6px;">' +
-              'Catering Remarks / Discrepancies' +
-            '</div>' +
-            '<textarea id="fCateringNotes-' + sectorIdx + '" class="catering-notes" data-cat-notes placeholder="Write galley notes, shortages, or special meal remarks..."></textarea>' +
-          '</div>' +
-          '<div class="form-footer">' +
-            '<span>Catering Checklist &bull; 2357971</span>' +
-            '<span data-cat-footer-page>Page 2 of 2</span>' +
-          '</div>';
-
-        const tbody = section.querySelector(".catering-body");
-        buildCateringRows(tbody, saved);
-        if (saved && saved.notes !== undefined) {
-          section.querySelector("[data-cat-notes]").value = saved.notes;
-        }
-        return section;
-      }
-
-      /**
-       * Keeps all Catering Checklist pages synchronized with Page 1's active sectors.
-       * Falls back to 1 blank checklist page when no sectors are entered yet.
-       */
-      function syncCateringChecklists(options) {
-        const shouldReset = Boolean(options && options.reset);
-        const existingMap = new Map();
-        cateringContainer.querySelectorAll(".catering-sheet").forEach((sheet) => {
-          const idx = Number(sheet.getAttribute("data-sector-index"));
-          if (shouldReset) {
-            sheet.remove();
-          } else if (!Number.isNaN(idx)) {
-            saveCateringSheetState(sheet);
-            existingMap.set(idx, sheet);
-          }
-        });
-        if (shouldReset) {
-          cateringState = {};
-        }
-        // Keep subtle row tinting in sync whenever PAX / PS is added or removed in a note
-        for (let i = 0; i < SECTOR_ROWS; i++) {
-          const noteVal = (document.querySelector('[data-sec-note="' + i + '"]')?.value || "").trim();
-          const markPax = isPaxNote(noteVal);
-          sectorBody.querySelectorAll('[data-sec-row="' + i + '"]').forEach((tr) => {
-            tr.classList.toggle("sector-pax", markPax);
-          });
+    <script>
+        // =====================================================================
+        // PDF.JS WORKER & CORE CONSTANTS
+        // =====================================================================
+        if (window.pdfjsLib) {
+            pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
         }
 
-        const activeSectors = getActiveSectors();
-        const operatingSectors = activeSectors.filter((s) => !s.isPax);
-        // Keep one blank checklist sheet on an empty form, but generate none for PAX-only trips
-        const sectorsToShow = activeSectors.length === 0
-          ? [{ index: 0, mh: "", dep: "", arr: "", timeDep: "", acTop: "", acBot: "", isBlank: true }]
-          : operatingSectors;
+        const STORAGE_KEY = 'flight_roster_fridge_calendar_v2';
+        const SHARE_CACHE_NAME = 'flight-roster-share-cache-v1';
+        const SHARE_CACHE_KEY = '/shared-roster-file';
 
-        const totalPages = 1 + sectorsToShow.length;
-        const tripVal = document.getElementById("fTripRef").value || "";
+        const MONTH_NAMES = [
+            'JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE',
+            'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER'
+        ];
 
-        if (p1FooterCount) {
-          p1FooterCount.textContent = "Page 1 of " + totalPages + " \u2022 24-Hour Time Format";
-        }
-
-        const keepIndices = new Set(sectorsToShow.map((s) => s.index));
-        existingMap.forEach((sheet, idx) => {
-          if (!keepIndices.has(idx)) {
-            sheet.remove();
-          }
-        });
-
-        sectorsToShow.forEach((sector, pos) => {
-          let sheet = existingMap.get(sector.index);
-          if (!sheet) {
-            sheet = createCateringSheet(sector.index);
-          }
-
-          // Reorder cleanly only when position differs to avoid disrupting focus
-          if (cateringContainer.children[pos] !== sheet) {
-            cateringContainer.insertBefore(sheet, cateringContainer.children[pos] || null);
-          }
-
-          const pageNum = pos + 2;
-          const displayNum = pos + 1;
-          const flight = formatFlightCode(sector.mh);
-          let routeParts = "";
-          if (sector.dep || sector.arr) {
-            routeParts = (sector.dep || "___") + " \u2192 " + (sector.arr || "___");
-          }
-          const routeLabel = sector.isBlank
-            ? "General Checklist (Blank Sector)"
-            : [flight, routeParts].filter(Boolean).join(" \u2022 ") || ("Sector " + displayNum);
-
-          const metaBits = [];
-          if (sector.timeDep) metaBits.push("STD " + sector.timeDep);
-          if (sector.acTop || sector.acBot) {
-            metaBits.push("A/C " + [sector.acTop, sector.acBot].filter(Boolean).join("/"));
-          }
-
-          const pillEl = sheet.querySelector("[data-cat-pill]");
-          const routeEl = sheet.querySelector("[data-cat-route]");
-          const metaEl = sheet.querySelector("[data-cat-meta]");
-          const tripEl = sheet.querySelector(".catering-trip-input");
-          const footerPageEl = sheet.querySelector("[data-cat-footer-page]");
-
-          if (pillEl) pillEl.textContent = sector.isBlank ? "PAGE " + pageNum : "SECTOR " + displayNum;
-          if (routeEl) routeEl.textContent = routeLabel;
-          if (metaEl) metaEl.textContent = metaBits.join(" \u2022 ");
-          if (tripEl && tripEl.value !== tripVal) tripEl.value = tripVal;
-          if (footerPageEl) footerPageEl.textContent = "Page " + pageNum + " of " + totalPages;
-        });
-      }
-
-      /**
-       * Mirrors the TRIP reference input across Page 1 and all Catering Checklist pages.
-       */
-      function syncTripRef(val, sourceEl) {
-        const fTripRef = document.getElementById("fTripRef");
-        if (fTripRef && fTripRef !== sourceEl && fTripRef.value !== val) {
-          fTripRef.value = val;
-        }
-        cateringContainer.querySelectorAll(".catering-trip-input").forEach((el) => {
-          if (el !== sourceEl && el.value !== val) {
-            el.value = val;
-          }
-        });
-      }
-
-      /**
-       * Switches the active print/export layout between A4 (1-up full page),
-       * A4 (2-up), A5 (2-up), A5 (1-up full page), and A6 (1-up resized to fit),
-       * updating @page rules, the Paper selector, preview layout classes, and booklet toggle visibility.
-       */
-      function applyPageSize(size, options) {
-        const key = PAGE_CONFIGS[size] ? size : "a5";
-        selectedPageSize = key;
-        const cfg = PAGE_CONFIGS[key];
-
-        if (dynamicPageStyle) {
-          dynamicPageStyle.textContent = cfg.cssPage;
-        }
-
-        if (pageSizeSelect && pageSizeSelect.value !== key) {
-          pageSizeSelect.value = key;
-        }
-
-        const isTwoUp = cfg.perSheet === 2;
-        const useBlankFirst = shouldInsertBlankFirstPage();
-
-        sheetsWrapper.classList.toggle("layout-2up", isTwoUp);
-        sheetsWrapper.classList.toggle("has-blank-first", useBlankFirst);
-
-        if (chkBlankFirst && blankFirstToggleWrap) {
-          chkBlankFirst.checked = includeBlankFirstPage;
-          chkBlankFirst.disabled = !isTwoUp;
-          // Show the booklet blank-page toggle only when a 2-up layout is active
-          blankFirstToggleWrap.style.display = isTwoUp ? "inline-flex" : "none";
-        }
-
-        if (!options || !options.silent) {
-          try {
-            localStorage.setItem("mh_trip_page_size", key);
-          } catch (_) {}
-          statusText.textContent =
-            "Paper set to " + cfg.label +
-            (isTwoUp
-              ? " (Booklet" + (useBlankFirst ? ", blank p.1" : "") + ")."
-              : " (Full Page).");
-        }
-      }
-
-      /**
-       * Builds empty editable input rows for Tech Crew, Cabin Crew, and Sector & Duty Log.
-       */
-      function buildEmptyRows() {
-        techBody.innerHTML = "";
-        for (let i = 0; i < TECH_ROWS; i++) {
-          const tr = document.createElement("tr");
-          tr.innerHTML =
-            '<td><input class="cell-input center" data-tech-rank="' + i + '" type="text"></td>' +
-            '<td><input class="cell-input tech-name-input" data-tech-name="' + i + '" type="text"></td>';
-          techBody.appendChild(tr);
-        }
-
-        cabinBody.innerHTML = "";
-        for (let i = 0; i < CABIN_ROWS; i++) {
-          const tr = document.createElement("tr");
-          tr.className = "cabin-row";
-          tr.setAttribute("data-cabin-row", String(i));
-          tr.innerHTML =
-            '<td><input class="cell-input center" data-cabin-pos="' + i + '" type="text"></td>' +
-            '<td><input class="cell-input cabin-name-input" data-cabin-name="' + i + '" type="text"></td>' +
-            '<td><input class="cell-input center" data-cabin-s1="' + i + '" type="text"></td>' +
-            '<td><input class="cell-input center" data-cabin-s2="' + i + '" type="text"></td>' +
-            '<td><input class="cell-input center note" data-cabin-note="' + i + '" type="text"></td>';
-          cabinBody.appendChild(tr);
-        }
-
-        sectorBody.innerHTML = "";
-        for (let i = 0; i < SECTOR_ROWS; i++) {
-          const altClass = i % 2 === 1 ? " sector-alt" : "";
-          const topTr = document.createElement("tr");
-          topTr.className = "sector-row-top" + altClass;
-          topTr.setAttribute("data-sec-row", String(i));
-          topTr.innerHTML =
-            '<td><input class="cell-input center" data-sec-mh="' + i + '" type="text"></td>' +
-            '<td><input class="cell-input center" data-sec-dep="' + i + '" type="text"></td>' +
-            '<td><input class="cell-input center" data-sec-arr="' + i + '" type="text"></td>' +
-            '<td><input class="cell-input center" data-sec-tdep="' + i + '" type="text"></td>' +
-            '<td><input class="cell-input center" data-sec-tarr="' + i + '" type="text"></td>' +
-            '<td><input class="cell-input center" data-sec-fdp="' + i + '" type="text"></td>' +
-            '<td><input class="cell-input center" data-sec-rest="' + i + '" type="text"></td>' +
-            '<td><input class="cell-input center" data-sec-actop="' + i + '" type="text"></td>' +
-            '<td rowspan="2" style="border-bottom: 1.5px solid var(--border);"><input class="cell-input center" data-sec-bay="' + i + '" type="text"></td>' +
-            '<td rowspan="2" style="border-bottom: 1.5px solid var(--border);"><input class="cell-input center" data-sec-load="' + i + '" type="text"></td>';
-          sectorBody.appendChild(topTr);
-
-          const botTr = document.createElement("tr");
-          botTr.className = "sector-row-bot" + altClass;
-          botTr.setAttribute("data-sec-row", String(i));
-          botTr.innerHTML =
-            '<td colspan="7"><input class="cell-input note sec-note-input" data-sec-note="' + i + '" type="text"></td>' +
-            '<td><input class="cell-input center note" data-sec-acbot="' + i + '" type="text"></td>';
-          sectorBody.appendChild(botTr);
-        }
-      }
-
-      /**
-       * Returns the uppercase weekday name (e.g. "SUNDAY") for a DD-MMM-YYYY date string.
-       */
-      function computeDayOfWeek(dateStr) {
-        const m = (dateStr || "").match(/^(\d{2})-([A-Za-z]{3})-(\d{4})$/);
-        if (!m) return "";
-        const months = {
-          jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5,
-          jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11
-        };
-        const mon = months[m[2].toLowerCase()];
-        if (mon === undefined) return "";
-        const d = new Date(Date.UTC(Number(m[3]), mon, Number(m[1])));
-        if (Number.isNaN(d.getTime())) return "";
-        const days = ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"];
-        return days[d.getUTCDay()];
-      }
-
-      /**
-       * Populates Page 1 fields (Briefing Details, Tech Crew, Cabin Crew, Sector & Duty Log)
-       * from parsed PDF data (or blanks) and rebuilds the Catering Checklist pages.
-       */
-      function populateForm(data) {
-        const d = data || {};
-        buildEmptyRows();
-
-        const setVal = (id, val) => {
-          const el = document.getElementById(id);
-          if (el) el.value = val || "";
+        const MONTH_ABBR = {
+            JAN: 0, FEB: 1, MAR: 2, APR: 3, MAY: 4, JUN: 5,
+            JUL: 6, AUG: 7, SEP: 8, OCT: 9, NOV: 10, DEC: 11
         };
 
-        setVal("fTripRef", d.tripRef);
-        setVal("fDay", d.day);
-        setVal("fDate", d.date);
-        setVal("fRep", d.rep);
-        setVal("fRoom", d.room);
-        setVal("fStn1", d.stn1 !== undefined ? d.stn1 : "");
-        setVal("fStn2", d.stn2 !== undefined ? d.stn2 : "");
-
-        (d.techCrew || []).slice(0, TECH_ROWS).forEach((tc, i) => {
-          const rEl = document.querySelector('[data-tech-rank="' + i + '"]');
-          const nEl = document.querySelector('[data-tech-name="' + i + '"]');
-          if (rEl) rEl.value = tc.rank || "";
-          if (nEl) nEl.value = tc.name || "";
-        });
-
-        (d.cabinCrew || []).slice(0, CABIN_ROWS).forEach((cc, i) => {
-          const rowEl = document.querySelector('[data-cabin-row="' + i + '"]');
-          const pEl = document.querySelector('[data-cabin-pos="' + i + '"]');
-          const nEl = document.querySelector('[data-cabin-name="' + i + '"]');
-          const s1El = document.querySelector('[data-cabin-s1="' + i + '"]');
-          const s2El = document.querySelector('[data-cabin-s2="' + i + '"]');
-          const noteEl = document.querySelector('[data-cabin-note="' + i + '"]');
-          if (rowEl) rowEl.classList.toggle("self-row", Boolean(cc.isSelf));
-          if (pEl) pEl.value = cc.pos || "";
-          if (nEl) nEl.value = cc.name || "";
-          if (s1El) s1El.value = cc.s1 || "";
-          if (s2El) s2El.value = cc.s2 || "";
-          if (noteEl) noteEl.value = cc.note || "";
-        });
-
-        (d.sectors || []).slice(0, SECTOR_ROWS).forEach((sec, i) => {
-          const assign = (attr, val) => {
-            const el = document.querySelector("[" + attr + '="' + i + '"]');
-            if (el) el.value = val || "";
-          };
-          assign("data-sec-mh", sec.mh);
-          assign("data-sec-dep", sec.dep);
-          assign("data-sec-arr", sec.arr);
-          assign("data-sec-tdep", sec.timeDep);
-          assign("data-sec-tarr", sec.timeArr);
-          assign("data-sec-fdp", sec.fdp);
-          assign("data-sec-rest", sec.rest);
-          assign("data-sec-actop", sec.acTop);
-          assign("data-sec-acbot", sec.acBot);
-          assign("data-sec-bay", sec.bay);
-          assign("data-sec-load", sec.load);
-          assign("data-sec-note", sec.noteBot);
-        });
-
-        syncCateringChecklists({ reset: true });
-      }
-
-      /**
-       * Extracts trip reference, briefing details, sectors (with WT / PAX detection),
-       * and full-trip crew (keeping Crew On My Pairing plus crew joining on the first
-       * sector and exiting on the final sector) from PDF.js positioned text items.
-       */
-      function parseIFlightPages(pages) {
-        const result = {
-          tripRef: "",
-          day: "",
-          date: "",
-          rep: "",
-          room: "",
-          stn1: "KUL",
-          stn2: "",
-          techCrew: [],
-          cabinCrew: [],
-          sectors: [],
-          excludedCrewCount: 0
+        const AIRPORT_CITIES = {
+            KUL: 'Kuala Lumpur', SZB: 'Subang', PEN: 'Penang', LGK: 'Langkawi',
+            JHB: 'Johor Bahru', KCH: 'Kuching', BKI: 'Kota Kinabalu', MYY: 'Miri',
+            SBW: 'Sibu', BTU: 'Bintulu', TWU: 'Tawau', SDK: 'Sandakan', LBU: 'Labuan',
+            KBR: 'Kota Bharu', TGG: 'Kuala Terengganu', AOR: 'Alor Setar', KUA: 'Kuantan',
+            SIN: 'Singapore', CGK: 'Jakarta', DPS: 'Bali', SUB: 'Surabaya', KNO: 'Medan',
+            UPG: 'Makassar', BPN: 'Balikpapan', JOG: 'Yogyakarta', YIA: 'Yogyakarta',
+            LOP: 'Lombok', PKU: 'Pekanbaru', SOC: 'Solo', BKK: 'Bangkok', HKT: 'Phuket',
+            CNX: 'Chiang Mai', SGN: 'Ho Chi Minh', HAN: 'Hanoi', DAD: 'Da Nang',
+            PNH: 'Phnom Penh', REP: 'Siem Reap', RGN: 'Yangon', MNL: 'Manila',
+            CEB: 'Cebu', BWN: 'Brunei', HKG: 'Hong Kong', TPE: 'Taipei', MFM: 'Macau',
+            PVG: 'Shanghai', PEK: 'Beijing', PKX: 'Beijing', CAN: 'Guangzhou', XMN: 'Xiamen',
+            CTU: 'Chengdu', TFU: 'Chengdu', NRT: 'Tokyo', HND: 'Tokyo', KIX: 'Osaka',
+            ICN: 'Seoul', DEL: 'Delhi', BOM: 'Mumbai', BLR: 'Bengaluru', MAA: 'Chennai',
+            HYD: 'Hyderabad', COK: 'Kochi', TRV: 'Trivandrum', ATQ: 'Amritsar', AMD: 'Ahmedabad',
+            DAC: 'Dhaka', CMB: 'Colombo', KTM: 'Kathmandu', MLE: 'Male',
+            JED: 'Jeddah', MED: 'Madinah', RUH: 'Riyadh', DOH: 'Doha', DXB: 'Dubai', AUH: 'Abu Dhabi',
+            LHR: 'London', CDG: 'Paris', AMS: 'Amsterdam', FRA: 'Frankfurt', IST: 'Istanbul',
+            SYD: 'Sydney', MEL: 'Melbourne', PER: 'Perth', ADL: 'Adelaide', BNE: 'Brisbane',
+            AKL: 'Auckland'
         };
 
-        let ownerName = "";
-        let ownerId = "";
-        let ownerRank = "";
+        const AIRPORT_TIMEZONES = {
+            KUL: 'Asia/Kuala_Lumpur', SZB: 'Asia/Kuala_Lumpur', PEN: 'Asia/Kuala_Lumpur',
+            LGK: 'Asia/Kuala_Lumpur', JHB: 'Asia/Kuala_Lumpur', KCH: 'Asia/Kuala_Lumpur',
+            BKI: 'Asia/Kuala_Lumpur', MYY: 'Asia/Kuala_Lumpur', SBW: 'Asia/Kuala_Lumpur',
+            BTU: 'Asia/Kuala_Lumpur', TWU: 'Asia/Kuala_Lumpur', SDK: 'Asia/Kuala_Lumpur',
+            LBU: 'Asia/Kuala_Lumpur', KBR: 'Asia/Kuala_Lumpur', TGG: 'Asia/Kuala_Lumpur',
+            AOR: 'Asia/Kuala_Lumpur', KUA: 'Asia/Kuala_Lumpur',
+            SIN: 'Asia/Singapore', BWN: 'Asia/Brunei', MNL: 'Asia/Manila', CEB: 'Asia/Manila',
+            HKG: 'Asia/Hong_Kong', TPE: 'Asia/Taipei', MFM: 'Asia/Macau',
+            PVG: 'Asia/Shanghai', PEK: 'Asia/Shanghai', PKX: 'Asia/Shanghai',
+            CAN: 'Asia/Shanghai', XMN: 'Asia/Shanghai', CTU: 'Asia/Shanghai', TFU: 'Asia/Shanghai',
+            UPG: 'Asia/Makassar', BPN: 'Asia/Makassar', DPS: 'Asia/Makassar', LOP: 'Asia/Makassar',
+            CGK: 'Asia/Jakarta', SUB: 'Asia/Jakarta', KNO: 'Asia/Jakarta',
+            JOG: 'Asia/Jakarta', YIA: 'Asia/Jakarta', PKU: 'Asia/Jakarta', SOC: 'Asia/Jakarta',
+            BKK: 'Asia/Bangkok', HKT: 'Asia/Bangkok', CNX: 'Asia/Bangkok',
+            SGN: 'Asia/Ho_Chi_Minh', HAN: 'Asia/Ho_Chi_Minh', DAD: 'Asia/Ho_Chi_Minh',
+            PNH: 'Asia/Phnom_Penh', REP: 'Asia/Phnom_Penh', RGN: 'Asia/Yangon',
+            NRT: 'Asia/Tokyo', HND: 'Asia/Tokyo', KIX: 'Asia/Tokyo', ICN: 'Asia/Seoul',
+            DEL: 'Asia/Kolkata', BOM: 'Asia/Kolkata', BLR: 'Asia/Kolkata', MAA: 'Asia/Kolkata',
+            HYD: 'Asia/Kolkata', COK: 'Asia/Kolkata', TRV: 'Asia/Kolkata', ATQ: 'Asia/Kolkata',
+            AMD: 'Asia/Kolkata', CMB: 'Asia/Colombo', DAC: 'Asia/Dhaka', KTM: 'Asia/Kathmandu',
+            MLE: 'Indian/Maldives',
+            JED: 'Asia/Riyadh', MED: 'Asia/Riyadh', RUH: 'Asia/Riyadh', DOH: 'Asia/Qatar',
+            DXB: 'Asia/Dubai', AUH: 'Asia/Dubai',
+            LHR: 'Europe/London', CDG: 'Europe/Paris', AMS: 'Europe/Amsterdam',
+            FRA: 'Europe/Berlin', IST: 'Europe/Istanbul',
+            PER: 'Australia/Perth', ADL: 'Australia/Adelaide', BNE: 'Australia/Brisbane',
+            SYD: 'Australia/Sydney', MEL: 'Australia/Melbourne', AKL: 'Pacific/Auckland'
+        };
 
-        const techMap = new Map();
-        const cabinMap = new Map();
-        const crewRecords = new Map();
-        const techRanks = new Set(["CAPT", "CPT", "FO", "SO"]);
-        const cabinRanks = new Set(["IFS", "LS", "LSS", "FS", "FSS", "P1", "P2", "P3", "P4", "A1", "A2", "BC1"]);
-        const paxWtSet = new Set(["PS", "PAX", "DH", "DHD", "TVL"]);
+        const today = new Date();
+        const state = {
+            year: today.getFullYear(),
+            monthIndex: today.getMonth(),
+            crewName: '',
+            homeBase: '',
+            sourceTimeMode: 'auto', // 'local', 'base', 'utc', or 'auto'
+            events: {},
+            paperSize: 'a5',
+            orientation: 'landscape',
+            showFlightNumbers: true,
+            useLocalTime: true
+        };
 
-        function addCrew(id, name, rank) {
-          const cleanId = (id || "").trim();
-          const cleanName = (name || "").replace(/\s+/g, " ").trim();
-          const cleanRank = (rank || "").trim().toUpperCase();
-          if (!cleanName || !cleanRank) return;
-          const key = cleanId || cleanName;
-          if (techRanks.has(cleanRank)) {
-            if (!techMap.has(key)) techMap.set(key, { rank: cleanRank, name: cleanName });
-          } else if (cabinRanks.has(cleanRank)) {
-            if (!cabinMap.has(key)) {
-              cabinMap.set(key, {
-                pos: cleanRank,
-                name: cleanName,
-                s1: "",
-                s2: "",
-                note: cleanId ? "ID: " + cleanId : ""
-              });
+        // =====================================================================
+        // OFFLINE STORAGE & STATUS BANNER HELPERS
+        // =====================================================================
+        function saveStateToStorage() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify({
+                    year: state.year,
+                    monthIndex: state.monthIndex,
+                    crewName: state.crewName,
+                    homeBase: state.homeBase,
+                    sourceTimeMode: state.sourceTimeMode,
+                    events: state.events,
+                    paperSize: state.paperSize,
+                    showFlightNumbers: state.showFlightNumbers,
+                    useLocalTime: state.useLocalTime
+                }));
+            } catch (err) {
+                console.warn('Could not save state to localStorage:', err);
             }
-          }
         }
 
-        function recordCrew(id, name, rank, section, itemFlight) {
-          const cleanId = (id || "").trim();
-          const cleanName = (name || "").replace(/\s+/g, " ").trim();
-          const cleanRank = (rank || "").trim().toUpperCase();
-          if (!cleanName || !cleanRank) return;
-          if (!techRanks.has(cleanRank) && !cabinRanks.has(cleanRank)) return;
-          const key = cleanId || cleanName;
-          let rec = crewRecords.get(key);
-          if (!rec) {
-            rec = {
-              id: cleanId,
-              name: cleanName,
-              rank: cleanRank,
-              inPairing: false,
-              inFlights: new Set(),
-              outFlights: new Set()
+        function loadStateFromStorage() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (!raw) return;
+                const saved = JSON.parse(raw);
+                if (typeof saved.year === 'number') state.year = saved.year;
+                if (typeof saved.monthIndex === 'number') state.monthIndex = saved.monthIndex;
+                if (typeof saved.crewName === 'string') state.crewName = saved.crewName;
+                if (typeof saved.homeBase === 'string') state.homeBase = saved.homeBase;
+                if (saved.sourceTimeMode === 'local' || saved.sourceTimeMode === 'base' || saved.sourceTimeMode === 'utc') {
+                    state.sourceTimeMode = saved.sourceTimeMode;
+                } else {
+                    state.sourceTimeMode = 'auto';
+                }
+                if (saved.events && typeof saved.events === 'object') state.events = saved.events;
+                if (saved.paperSize === 'a4' || saved.paperSize === 'a5' || saved.paperSize === 'a6') {
+                    state.paperSize = saved.paperSize;
+                }
+                if (typeof saved.showFlightNumbers === 'boolean') state.showFlightNumbers = saved.showFlightNumbers;
+                if (typeof saved.useLocalTime === 'boolean') state.useLocalTime = saved.useLocalTime;
+            } catch (err) {
+                console.warn('Could not load saved state:', err);
+            }
+        }
+
+        function showStatus(message, type = 'info') {
+            const banner = document.getElementById('status-banner');
+            const msgEl = document.getElementById('status-message');
+            if (!banner || !msgEl) return;
+
+            msgEl.textContent = message;
+            banner.classList.remove(
+                'hidden',
+                'bg-[#F2F2EC]', 'text-[#3A3D32]', 'border-[#B7B7A4]',
+                'bg-[#FFE8D6]', 'text-[#6B4E3D]', 'border-[#CB997E]',
+                'bg-rose-50', 'text-rose-800', 'border-rose-200'
+            );
+
+            if (type === 'success') {
+                banner.classList.add('bg-[#F2F2EC]', 'text-[#3A3D32]', 'border-[#B7B7A4]');
+            } else if (type === 'error') {
+                banner.classList.add('bg-rose-50', 'text-rose-800', 'border-rose-200');
+            } else {
+                banner.classList.add('bg-[#FFE8D6]', 'text-[#6B4E3D]', 'border-[#CB997E]');
+            }
+        }
+
+        function hideStatus() {
+            const banner = document.getElementById('status-banner');
+            if (banner) banner.classList.add('hidden');
+        }
+
+        function updateNetworkBadge() {
+            const subEl = document.getElementById('drop-zone-subtext');
+            if (!subEl) return;
+            const tzText = state.useLocalTime ? 'Local airport times' : `Base time (${state.homeBase || 'KUL'})`;
+            const netText = navigator.onLine ? 'Saved offline on this device' : 'Offline mode active';
+            subEl.textContent = `${netText} • ${tzText}.`;
+        }
+
+        function handleDragOver(event) {
+            event.preventDefault();
+            const dz = document.getElementById('drop-zone');
+            if (dz) dz.classList.add('bg-[#FBD6BA]', 'border-[#6B705C]');
+        }
+
+        function handleDragLeave(event) {
+            event.preventDefault();
+            const dz = document.getElementById('drop-zone');
+            if (dz) dz.classList.remove('bg-[#FBD6BA]', 'border-[#6B705C]');
+        }
+
+        async function handleDrop(event) {
+            event.preventDefault();
+            handleDragLeave(event);
+            const file = event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0];
+            if (file) {
+                await processRosterFile(file);
+            }
+        }
+
+        // =====================================================================
+        // PWA SERVICE WORKER, APP ICON & ANDROID SHARE TARGET RECEIVER
+        // =====================================================================
+        function getBrandIconSvgString() {
+            const svgEl = document.getElementById('app-brand-icon');
+            if (!svgEl) return '';
+            const clone = svgEl.cloneNode(true);
+            clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+            clone.setAttribute('width', '512');
+            clone.setAttribute('height', '512');
+            return new XMLSerializer().serializeToString(clone);
+        }
+
+        function renderBrandIconToPng(size) {
+            return new Promise((resolve, reject) => {
+                const svgStr = getBrandIconSvgString();
+                if (!svgStr) return reject(new Error('App icon SVG not found'));
+                const blob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
+                const url = URL.createObjectURL(blob);
+                const img = new Image();
+                img.onload = () => {
+                    const canvas = document.createElement('canvas');
+                    canvas.width = size;
+                    canvas.height = size;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0, size, size);
+                    URL.revokeObjectURL(url);
+                    resolve(canvas.toDataURL('image/png'));
+                };
+                img.onerror = (err) => {
+                    URL.revokeObjectURL(url);
+                    reject(err);
+                };
+                img.src = url;
+            });
+        }
+
+        async function downloadPWAIcons() {
+            try {
+                const sizes = [192, 512];
+                for (const size of sizes) {
+                    const dataUrl = await renderBrandIconToPng(size);
+                    const link = document.createElement('a');
+                    link.href = dataUrl;
+                    link.download = `icon-${size}.png`;
+                    document.body.appendChild(link);
+                    link.click();
+                    link.remove();
+                }
+                showStatus('Downloaded icon-192.png and icon-512.png for your GitHub Pages PWA.', 'success');
+            } catch (err) {
+                console.error(err);
+                showStatus('Could not export PNG icons in this browser.', 'error');
+            }
+        }
+
+        async function initPWA() {
+            try {
+                // Set SVG favicon
+                const svgStr = getBrandIconSvgString();
+                if (svgStr) {
+                    const faviconLink = document.getElementById('pwa-favicon-link');
+                    if (faviconLink) {
+                        faviconLink.href = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgStr);
+                    }
+                    const appleLink = document.getElementById('pwa-apple-icon-link');
+                    if (appleLink) {
+                        renderBrandIconToPng(180).then(pngUrl => {
+                            appleLink.href = pngUrl;
+                        }).catch(() => {});
+                    }
+                }
+
+                // Register Service Worker if served over HTTP/HTTPS
+                if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+                    const reg = await navigator.serviceWorker.register('./sw.js').catch(() => null);
+                    if (reg && reg.update) reg.update().catch(() => {});
+                    navigator.serviceWorker.addEventListener('message', (event) => {
+                        if (event.data && event.data.type === 'SHARED_ROSTER_READY') {
+                            checkSharedRosterFile();
+                        }
+                    });
+                }
+
+                // Check for files shared via Android Web Share Target
+                await checkSharedRosterFile();
+            } catch (err) {
+                console.warn('PWA init warning:', err);
+            }
+        }
+
+        async function checkSharedRosterFile() {
+            if (!('caches' in window)) return;
+            try {
+                const cache = await caches.open(SHARE_CACHE_NAME);
+                const scopedKey = new URL('./shared-roster-file', window.location.href).href;
+                const candidateKeys = [scopedKey, SHARE_CACHE_KEY];
+                let response = null;
+                let matchedKey = null;
+
+                for (const key of candidateKeys) {
+                    const hit = await cache.match(key);
+                    if (hit) {
+                        response = hit;
+                        matchedKey = key;
+                        break;
+                    }
+                }
+
+                // Fallback: grab any cached entry in the share cache
+                if (!response) {
+                    const keys = await cache.keys();
+                    if (keys.length > 0) {
+                        matchedKey = keys[0];
+                        response = await cache.match(matchedKey);
+                    }
+                }
+
+                if (!response) return;
+
+                const blob = await response.blob();
+                const rawName = response.headers.get('X-File-Name') || 'shared-roster.pdf';
+                let fileName = rawName;
+                try {
+                    fileName = decodeURIComponent(rawName);
+                } catch (_) {}
+                const fileType = response.headers.get('Content-Type') || blob.type || 'application/pdf';
+                await cache.delete(matchedKey);
+
+                if (window.history && window.location.search.includes('shared=')) {
+                    const cleanUrl = window.location.pathname;
+                    window.history.replaceState({}, document.title, cleanUrl);
+                }
+
+                const file = new File([blob], fileName, { type: fileType });
+                await processRosterFile(file);
+            } catch (err) {
+                console.warn('Could not read shared roster file:', err);
+            }
+        }
+
+        // =====================================================================
+        // LOCAL AIRPORT TIMEZONE CONVERSION & AUTO-DETECTION HELPERS
+        // =====================================================================
+        function getTimeZoneOffsetMinutes(timeZone, utcDate) {
+            if (timeZone === 'UTC') return 0;
+            try {
+                const dtf = new Intl.DateTimeFormat('en-US', {
+                    timeZone,
+                    year: 'numeric',
+                    month: '2-digit',
+                    day: '2-digit',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    second: '2-digit',
+                    hour12: false
+                });
+                const parts = dtf.formatToParts(utcDate);
+                const map = {};
+                for (const p of parts) {
+                    if (p.type !== 'literal') map[p.type] = parseInt(p.value, 10);
+                }
+                const hour = map.hour === 24 ? 0 : map.hour;
+                const asUtc = Date.UTC(map.year, map.month - 1, map.day, hour, map.minute, map.second);
+                return Math.round((asUtc - utcDate.getTime()) / 60000);
+            } catch (err) {
+                return 0;
+            }
+        }
+
+        function parseClockTime(timeStr) {
+            if (!timeStr) return null;
+            const match = String(timeStr).trim().match(/^(\d{1,2}):(\d{2})(?:\(([+-]\d+)\))?$/);
+            if (!match) return null;
+            return {
+                h: parseInt(match[1], 10),
+                m: parseInt(match[2], 10),
+                dayOffset: match[3] ? parseInt(match[3], 10) : 0,
+                hasExplicitOffset: Boolean(match[3])
             };
-            crewRecords.set(key, rec);
-          } else if (cleanName.length > rec.name.length) {
-            // Prefer the most complete wrapped name across Inbound, Outbound, and Pairing
-            rec.name = cleanName;
-          }
-          if (section === "pairing") {
-            rec.inPairing = true;
-          } else if (section === "inbound" && itemFlight) {
-            rec.inFlights.add(itemFlight);
-          } else if (section === "outbound" && itemFlight) {
-            rec.outFlights.add(itemFlight);
-          }
         }
 
-        function groupByY(items, tol = 6) {
-          const sorted = [...items].sort((a, b) => a.y - b.y || a.x - b.x);
-          const rows = [];
-          for (const it of sorted) {
-            const last = rows[rows.length - 1];
-            if (last && Math.abs(it.y - last.y) <= tol) {
-              last.items.push(it);
-            } else {
-              rows.push({ y: it.y, items: [it] });
-            }
-          }
-          for (const r of rows) r.items.sort((a, b) => a.x - b.x);
-          return rows;
+        function wallClockToUtcMs(year, monthIndex, dayNum, h, m, timeZone) {
+            const nominalUtcMs = Date.UTC(year, monthIndex, dayNum, h, m, 0);
+            const approxOffset = getTimeZoneOffsetMinutes(timeZone, new Date(nominalUtcMs));
+            const exactUtcMs = nominalUtcMs - approxOffset * 60000;
+            const refinedOffset = getTimeZoneOffsetMinutes(timeZone, new Date(exactUtcMs));
+            return nominalUtcMs - refinedOffset * 60000;
         }
 
-        /**
-         * Identifies Inbound, Outbound, and Crew On My Pairing zones on a PDF page,
-         * supporting both side-by-side and vertically stacked iFlightNEO layouts.
-         */
-        function detectCrewZones(page, rows, midX, carryState) {
-          const pairingLabels = [];
-          const sideLabels = [];
-          const rawHeaders = [];
-          let footerY = page.height;
-
-          for (const r of rows) {
-            const line = r.items.map((it) => it.str).join(" ").replace(/\s+/g, " ").trim();
-            if (/^(report generated by|powered by iflightneo)/i.test(line)) {
-              if (r.y < footerY) footerY = r.y;
-              continue;
-            }
-            if (/\bcrew\s+on\s+my\s+pairing\b/i.test(line)) {
-              pairingLabels.push({ y: r.y });
-              continue;
-            }
-            for (const it of r.items) {
-              if (/^inbound$/i.test(it.str)) {
-                sideLabels.push({ y: r.y, x: it.x, type: "inbound" });
-              } else if (/^outbound$/i.test(it.str)) {
-                sideLabels.push({ y: r.y, x: it.x, type: "outbound" });
-              }
-            }
-
-            const idTokens = r.items
-              .filter((it) => /^ID$/i.test(it.str))
-              .sort((a, b) => a.x - b.x);
-            const hasRank = r.items.some((it) => /^RANK$/i.test(it.str));
-            const hasNameOrBase = r.items.some((it) => /^(NAME|BASE)$/i.test(it.str));
-            if (!idTokens.length || !hasRank || !hasNameOrBase) continue;
-
-            function classifyHeader(sliceItems, minX, maxX, headerY, defaultSec) {
-              const txt = sliceItems.map((it) => it.str).join(" ");
-              if (/\bARRIVES\b/i.test(txt)) return "inbound";
-              if (/\bDEPARTS\b/i.test(txt)) return "outbound";
-              const nearestSide = sideLabels
-                .filter((lb) => lb.y <= headerY && headerY - lb.y <= 55 && lb.x >= minX - 20 && lb.x <= maxX + 20)
-                .sort((a, b) => b.y - a.y)[0];
-              if (nearestSide) return nearestSide.type;
-              const nearestPairing = pairingLabels
-                .filter((lb) => lb.y <= headerY && headerY - lb.y <= 55)
-                .sort((a, b) => b.y - a.y)[0];
-              if (nearestPairing || (!/\bITEM\b/i.test(txt) && !/\bFLIGHT\b/i.test(txt))) {
-                return "pairing";
-              }
-              return defaultSec;
-            }
-
-            if (idTokens.length >= 2) {
-              const rightItemToken = r.items.find(
-                (it) => /^ITEM$/i.test(it.str) && it.x > idTokens[0].x && it.x < idTokens[1].x
-              );
-              const splitX = rightItemToken ? rightItemToken.x - 4 : (idTokens[0].x + idTokens[1].x) / 2;
-              const leftItems = r.items.filter((it) => it.x < splitX);
-              const rightItems = r.items.filter((it) => it.x >= splitX);
-              const leftSec = classifyHeader(leftItems, 0, splitX, r.y, "inbound");
-              const rightSec = classifyHeader(rightItems, splitX, page.width, r.y, "outbound");
-              rawHeaders.push({ y: r.y, minX: 0, maxX: splitX, section: leftSec, isFullWidth: false });
-              rawHeaders.push({ y: r.y, minX: splitX, maxX: page.width, section: rightSec, isFullWidth: false });
-              carryState.section = rightSec;
-              carryState.splitX = splitX;
-            } else {
-              const sec = classifyHeader(r.items, 0, page.width, r.y, carryState.section || "unknown");
-              rawHeaders.push({ y: r.y, minX: 0, maxX: page.width, section: sec, isFullWidth: true });
-              carryState.section = sec;
-              carryState.splitX = null;
-            }
-          }
-
-          // Guard in case a "Crew On My Pairing" label appears without an explicit ID/Rank header row
-          for (const pl of pairingLabels) {
-            const hasHeaderBelow = rawHeaders.some((h) => h.y >= pl.y && h.y - pl.y <= 35);
-            if (!hasHeaderBelow) {
-              rawHeaders.push({ y: pl.y, minX: 0, maxX: page.width, section: "pairing", isFullWidth: true });
-              carryState.section = "pairing";
-              carryState.splitX = null;
-            }
-          }
-
-          if (rawHeaders.length) {
-            return rawHeaders.map((h) => {
-              const minY = h.y + 3;
-              let maxY = footerY - 2;
-
-              for (const other of rawHeaders) {
-                if (other.y > minY && (other.isFullWidth || h.isFullWidth || (other.minX < h.maxX && other.maxX > h.minX))) {
-                  if (other.y - 2 < maxY) maxY = other.y - 2;
-                }
-              }
-              for (const pl of pairingLabels) {
-                if (pl.y > minY && pl.y - 2 < maxY) maxY = pl.y - 2;
-              }
-              for (const lb of sideLabels) {
-                if (lb.y > minY && (h.isFullWidth || (lb.x >= h.minX - 10 && lb.x <= h.maxX + 10))) {
-                  if (lb.y - 2 < maxY) maxY = lb.y - 2;
-                }
-              }
-
-              return { section: h.section, minX: h.minX, maxX: h.maxX, minY, maxY };
-            });
-          }
-
-          // Continuation page with no repeated headers
-          if (carryState.splitX) {
-            return [
-              { section: "inbound", minX: 0, maxX: carryState.splitX, minY: 0, maxY: footerY - 2 },
-              { section: "outbound", minX: carryState.splitX, maxX: page.width, minY: 0, maxY: footerY - 2 }
-            ];
-          }
-          if (carryState.section) {
-            return [{ section: carryState.section, minX: 0, maxX: page.width, minY: 0, maxY: footerY - 2 }];
-          }
-
-          // Legacy fallback when no Inbound/Outbound/Pairing headers are recognized
-          return [
-            { section: "unknown", minX: 0, maxX: midX, minY: 0, maxY: footerY - 2 },
-            { section: "unknown", minX: midX, maxX: page.width, minY: 0, maxY: footerY - 2 }
-          ];
-        }
-
-        function extractCrewFromZone(zoneItems, sectionType) {
-          const zoneRows = groupByY(zoneItems, 6);
-          const anchors = [];
-          for (const r of zoneRows) {
-            // Skip pipe-delimited trip owner header lines during fallback scans
-            if (r.items.some((it) => it.str.includes("|"))) continue;
-            const idItem = r.items.find((it) => /^\d{5,8}$/.test(it.str));
-            if (!idItem) continue;
-            const rankCandidates = r.items.filter(
-              (it) => it.x > idItem.x && (techRanks.has(it.str.toUpperCase()) || cabinRanks.has(it.str.toUpperCase()))
+        function utcMsToAirportClock(utcMs, year, monthIndex, origDay, timeZone) {
+            const utcDate = new Date(utcMs);
+            const targetOffset = getTimeZoneOffsetMinutes(timeZone, utcDate);
+            const localDate = new Date(utcMs + targetOffset * 60000);
+            const localH = String(localDate.getUTCHours()).padStart(2, '0');
+            const localM = String(localDate.getUTCMinutes()).padStart(2, '0');
+            const cellMidnightUtc = Date.UTC(year, monthIndex, origDay, 0, 0, 0);
+            const localMidnightUtc = Date.UTC(
+                localDate.getUTCFullYear(),
+                localDate.getUTCMonth(),
+                localDate.getUTCDate(),
+                0, 0, 0
             );
-            const rankItem = rankCandidates[rankCandidates.length - 1];
-            if (rankItem) {
-              anchors.push({
-                y: r.y,
-                id: idItem.str,
-                idX: idItem.x,
-                rank: rankItem.str.toUpperCase(),
-                rankX: rankItem.x,
-                minX: idItem.x + 15,
-                maxX: rankItem.x - 4
-              });
-            }
-          }
-
-          for (let i = 0; i < anchors.length; i++) {
-            const cur = anchors[i];
-            const prevY = i > 0 ? Math.max(cur.y - 28, (anchors[i - 1].y + cur.y) / 2) : cur.y - 28;
-            const nextY = i < anchors.length - 1 ? Math.min(cur.y + 28, (cur.y + anchors[i + 1].y) / 2) : cur.y + 28;
-
-            const nameItems = zoneItems
-              .filter((it) => it.y > prevY && it.y < nextY && it.x >= cur.minX && it.x <= cur.maxX)
-              .sort((a, b) => a.y - b.y || a.x - b.x);
-
-            // Capture the flight number in the Item column strictly left of the crew ID
-            let itemFlight = "";
-            let bestDist = Infinity;
-            for (const it of zoneItems) {
-              if (it.x >= cur.idX || it.y <= prevY || it.y >= nextY) continue;
-              const fm = it.str.match(/\bMH\s*(\d{2,4})\b/i);
-              if (fm) {
-                const dist = Math.abs(it.y - cur.y);
-                if (dist < bestDist) {
-                  bestDist = dist;
-                  itemFlight = "MH" + fm[1];
-                }
-              }
-            }
-
-            let effectiveSection = sectionType;
-            if (effectiveSection === "unknown") {
-              const rightText = zoneItems
-                .filter((it) => it.x > cur.rankX && it.y > prevY && it.y < nextY)
-                .map((it) => it.str)
-                .join(" ");
-              if (/SIGNING\s+ON|FROM\s+HOTEL/i.test(rightText)) effectiveSection = "inbound";
-              else if (/SIGNING\s+OFF/i.test(rightText)) effectiveSection = "outbound";
-            }
-
-            recordCrew(cur.id, nameItems.map((it) => it.str).join(" "), cur.rank, effectiveSection, itemFlight);
-          }
+            const dayDiff = Math.round((localMidnightUtc - cellMidnightUtc) / 86400000);
+            return { time: `${localH}:${localM}`, dayDiff };
         }
 
-        const carryState = { section: null, splitX: null };
+        function getAirportTz(code, fallbackTz) {
+            const key = (code || '').toUpperCase();
+            return AIRPORT_TIMEZONES[key] || fallbackTz || 'Asia/Kuala_Lumpur';
+        }
 
-        for (const page of pages) {
-          const items = page.items;
-          const midX = page.width / 2;
-          const rows = groupByY(items, 6);
-
-          for (const r of rows) {
-            const line = r.items.map((i) => i.str).join(" ").replace(/\s+/g, " ").trim();
-
-            if (line.includes("|") && !ownerName) {
-              const parts = line.split("|").map((p) => p.trim());
-              if (parts.length >= 5) {
-                ownerName = parts[0];
-                ownerId = parts[1];
-                result.stn1 = parts[3] || "KUL";
-                const tail = parts[4].split(/\s+/);
-                ownerRank = tail[0] || "FS";
-                if (tail.length > 1 && !result.tripRef) result.tripRef = tail.slice(1).join(" ");
-              }
-            }
-            const tripM = line.match(/\b(\d{2,4}-\d{2}\/\d{8}\/[A-Z])\b/);
-            if (tripM && !result.tripRef) result.tripRef = tripM[1];
-
-            if (/\bMH\d{2,4}\b/.test(line) && !/SIGNING\s+(ON|OFF)|FROM\s+HOTEL/i.test(line)) {
-              const mhM = line.match(/\bMH(\d{2,4})\b/);
-              const depArrM = line.match(/\b([A-Z]{3})\s+(\d{2}:\d{2})\s+([A-Z]{3})\s+(\d{2}:\d{2}(?:\(\+\d+\))?)/);
-              if (!mhM || !depArrM) continue;
-
-              const mhIdx = line.indexOf(mhM[0]);
-              const depIdx = line.indexOf(depArrM[0], mhIdx);
-              if (depIdx < 0) continue;
-
-              const dateM = line.match(/\b(\d{2}-[A-Za-z]{3}-\d{4})\b/);
-              const beforeMh = line.slice(0, mhIdx);
-              const repTimes = beforeMh.match(/\b\d{2}:\d{2}\b/g);
-              const repVal = repTimes && repTimes.length ? repTimes[repTimes.length - 1] : "";
-
-              // Parse WT (e.g. OP vs PS/DH/PAX) sitting between flight number and departure airport
-              const betweenMhAndDep = line.slice(mhIdx + mhM[0].length, depIdx).trim();
-              const midTokens = betweenMhAndDep ? betweenMhAndDep.toUpperCase().split(/\s+/) : [];
-              const wt = midTokens.find((tk) => /^(OP|PS|PAX|DH|DHD|TVL|SFP|LT)$/.test(tk)) || "";
-              const isPax = midTokens.some((tk) => paxWtSet.has(tk));
-
-              if (dateM && !result.date) {
-                result.date = dateM[1];
-                result.day = computeDayOfWeek(dateM[1]);
-              }
-              if (repVal && !result.rep) result.rep = repVal;
-              if (!result.stn2 && depArrM[3] !== result.stn1) result.stn2 = depArrM[3];
-
-              const afterArr = line.slice(line.indexOf(depArrM[4], depIdx) + depArrM[4].length).trim();
-              const tokens = afterArr ? afterArr.split(/\s+/) : [];
-              const times = [];
-              let acs = "";
-              let rego = "";
-              let regoSeen = false;
-              const hotelTokens = [];
-
-              for (const tk of tokens) {
-                if (/^\d{2}:\d{2}(?:\(\+\d+\))?$/.test(tk)) {
-                  times.push(tk);
-                } else if (!acs && /^(332|333|359|73H|738|73M|737|A330|A350)$/.test(tk)) {
-                  acs = tk;
-                } else if (acs && !regoSeen && /^(?=.*[A-Z])[A-Z0-9]{3}$/.test(tk)) {
-                  // Require at least one letter so numeric tokens (e.g. "001") are never parsed as tail rego
-                  rego = tk;
-                  regoSeen = true;
-                } else if (acs && !regoSeen && /^\d{3}$/.test(tk)) {
-                  // Skip numeric placeholder rego slots (e.g. "002", "003") without dropping the hotel name
-                  regoSeen = true;
-                } else if (acs) {
-                  hotelTokens.push(tk);
+        function detectSourceTimeModeFromSectors(allSectors, baseAirport, year, monthIndex, fullText = '') {
+            // 1. Check explicit header hints in the uploaded document text
+            if (fullText) {
+                if (/\b(?:times?\s*(?:are\s*)?in\s*local|all\s*times\s*local|local\s*time|\(LT\))\b/i.test(fullText)) {
+                    return 'local';
                 }
-              }
-
-              let gt = "", debrief = "", fh = "", dh = "";
-              if (times.length === 4) {
-                [gt, debrief, fh, dh] = times;
-              } else if (times.length === 3) {
-                if (result.sectors.length === 0) [gt, fh, dh] = times;
-                else [debrief, fh, dh] = times;
-              } else if (times.length === 2) {
-                [fh, dh] = times;
-              } else if (times.length === 1) {
-                fh = times[0];
-              }
-
-              const noteParts = [];
-              if (isPax) noteParts.push("PAX / Deadhead");
-              if (fh && !(isPax && fh === "00:00")) noteParts.push("FT " + fh);
-              if (hotelTokens.length) noteParts.push("Hotel: " + hotelTokens.join(" "));
-              else if (debrief) noteParts.push("Debrief " + debrief);
-              else if (result.sectors.length > 0 && repVal && dateM) {
-                noteParts.push("Rep " + repVal + " (" + dateM[1].slice(0, 6) + ")");
-              }
-
-              result.sectors.push({
-                mh: mhM[1],
-                dep: depArrM[1],
-                arr: depArrM[3],
-                timeDep: depArrM[2],
-                timeArr: depArrM[4],
-                fdp: dh,
-                rest: gt,
-                acTop: acs,
-                acBot: rego,
-                bay: "",
-                load: "",
-                wt,
-                isPax,
-                noteBot: noteParts.join(" | ")
-              });
+                if (/\b(?:times?\s*(?:are\s*)?in\s*utc|all\s*times\s*utc|\(UTC\))\b/i.test(fullText)) {
+                    return 'utc';
+                }
+                if (/\b(?:times?\s*(?:are\s*)?in\s*base|base\s*time|home\s*base\s*time)\b/i.test(fullText)) {
+                    return 'base';
+                }
             }
-          }
 
-          const zones = detectCrewZones(page, rows, midX, carryState);
-          for (const z of zones) {
-            const zoneItems = items.filter(
-              (it) => it.x >= z.minX && it.x < z.maxX && it.y >= z.minY && it.y <= z.maxY
+            const baseCode = (baseAirport || 'KUL').toUpperCase();
+            const baseTz = getAirportTz(baseCode, 'Asia/Kuala_Lumpur');
+            const refDate = new Date(Date.UTC(year, monthIndex, 15, 12, 0, 0));
+
+            const routeDurations = {}; // "AAA-BBB" -> { local: [], base: [] }
+            let localScore = 0;
+            let baseScore = 0;
+
+            for (const s of allSectors) {
+                const depCode = (s.depStn || '').toUpperCase();
+                const arrCode = (s.arrStn || '').toUpperCase();
+                if (!depCode || !arrCode || depCode === arrCode) continue;
+
+                const depTz = getAirportTz(depCode, baseTz);
+                const arrTz = getAirportTz(arrCode, baseTz);
+                const depOff = getTimeZoneOffsetMinutes(depTz, refDate);
+                const arrOff = getTimeZoneOffsetMinutes(arrTz, refDate);
+                if (depOff === arrOff) continue;
+
+                const depParsed = parseClockTime(s.dep);
+                const arrParsed = parseClockTime(s.arr);
+                if (!depParsed || !arrParsed) continue;
+
+                const depMin = depParsed.h * 60 + depParsed.m + depParsed.dayOffset * 1440;
+                const arrMin = arrParsed.h * 60 + arrParsed.m + arrParsed.dayOffset * 1440;
+
+                let durBase = arrMin - depMin;
+                if (durBase <= 0 && !arrParsed.hasExplicitOffset) durBase += 1440;
+
+                let durLocal = (arrMin - arrOff) - (depMin - depOff);
+                if (durLocal <= 0 && !arrParsed.hasExplicitOffset) durLocal += 1440;
+
+                const key = `${depCode}-${arrCode}`;
+                if (!routeDurations[key]) routeDurations[key] = { local: [], base: [] };
+                routeDurations[key].local.push(durLocal);
+                routeDurations[key].base.push(durBase);
+
+                // Penalize impossible durations (< 35 min or > 17 hrs)
+                if (durLocal >= 35 && durLocal <= 1020) localScore += 1;
+                if (durBase >= 35 && durBase <= 1020) baseScore += 1;
+                if (durBase < 35 || durBase > 1020) localScore += 3;
+                if (durLocal < 35 || durLocal > 1020) baseScore += 3;
+            }
+
+            // Compare outbound vs return flight time symmetry (strongest signal!)
+            const checkedPairs = new Set();
+            for (const key of Object.keys(routeDurations)) {
+                const [a, b] = key.split('-');
+                const revKey = `${b}-${a}`;
+                const pairId = [a, b].sort().join('-');
+                if (checkedPairs.has(pairId) || !routeDurations[revKey]) continue;
+                checkedPairs.add(pairId);
+
+                const avg = arr => arr.reduce((acc, v) => acc + v, 0) / arr.length;
+                const diffLocal = Math.abs(avg(routeDurations[key].local) - avg(routeDurations[revKey].local));
+                const diffBase = Math.abs(avg(routeDurations[key].base) - avg(routeDurations[revKey].base));
+
+                if (diffLocal + 35 < diffBase) localScore += 10;
+                else if (diffBase + 35 < diffLocal) baseScore += 10;
+            }
+
+            return localScore >= baseScore ? 'local' : 'base';
+        }
+
+        function resolveSectorTimes(year, monthIndex, origDay, sector, baseAirport, sourceTimeMode, useLocalTime) {
+            const baseCode = (baseAirport || 'KUL').toUpperCase();
+            const baseTz = getAirportTz(baseCode, 'Asia/Kuala_Lumpur');
+            const depTz = getAirportTz(sector.depStn, baseTz);
+            const arrTz = getAirportTz(sector.arrStn, baseTz);
+
+            const depParsed = parseClockTime(sector.dep);
+            const arrParsed = parseClockTime(sector.arr);
+            if (!depParsed || !arrParsed) {
+                return {
+                    depRes: { time: sector.dep || '', dayDiff: 0 },
+                    arrRes: { time: sector.arr || '', dayDiff: 0 }
+                };
+            }
+
+            const depSourceTz = sourceTimeMode === 'local' ? depTz : (sourceTimeMode === 'utc' ? 'UTC' : baseTz);
+            const arrSourceTz = sourceTimeMode === 'local' ? arrTz : (sourceTimeMode === 'utc' ? 'UTC' : baseTz);
+
+            const depUtcMs = wallClockToUtcMs(
+                year, monthIndex, origDay + depParsed.dayOffset, depParsed.h, depParsed.m, depSourceTz
             );
-            if (zoneItems.length) {
-              extractCrewFromZone(zoneItems, z.section);
-            }
-          }
-        }
+            let arrDayInput = origDay + arrParsed.dayOffset;
+            let arrUtcMs = wallClockToUtcMs(
+                year, monthIndex, arrDayInput, arrParsed.h, arrParsed.m, arrSourceTz
+            );
 
-        // Filter to crew traveling throughout the entire trip (Pairing + first-to-last sector crew)
-        const firstFlight = result.sectors.length ? formatFlightCode(result.sectors[0].mh) : "";
-        const lastFlight = result.sectors.length ? formatFlightCode(result.sectors[result.sectors.length - 1].mh) : "";
-        const isMultiSector = result.sectors.length >= 2 && Boolean(firstFlight && lastFlight);
-
-        let hasAnyInFlight = false;
-        let hasAnyOutFlight = false;
-        for (const rec of crewRecords.values()) {
-          if (rec.inFlights.size > 0) hasAnyInFlight = true;
-          if (rec.outFlights.size > 0) hasAnyOutFlight = true;
-        }
-        const canFilterByFlight = isMultiSector && hasAnyInFlight && hasAnyOutFlight;
-
-        let excludedCrewCount = 0;
-        for (const rec of crewRecords.values()) {
-          let keep = true;
-          if (rec.inPairing) {
-            keep = true;
-          } else if (canFilterByFlight && (rec.inFlights.size > 0 || rec.outFlights.size > 0)) {
-            keep = rec.inFlights.has(firstFlight) && rec.outFlights.has(lastFlight);
-          }
-
-          if (keep) {
-            addCrew(rec.id, rec.name, rec.rank);
-          } else if (rec.id !== ownerId) {
-            excludedCrewCount++;
-          }
-        }
-
-        const cabinList = Array.from(cabinMap.values());
-        if (ownerName && !cabinMap.has(ownerId)) {
-          const ownerEntry = {
-            pos: ownerRank || "FS",
-            name: ownerName,
-            s1: "",
-            s2: "",
-            note: ownerId ? "ID: " + ownerId : ""
-          };
-          const firstFsIdx = cabinList.findIndex((c) => c.pos === "FS" || c.pos === "FSS");
-          if (firstFsIdx >= 0) cabinList.splice(firstFsIdx, 0, ownerEntry);
-          else cabinList.push(ownerEntry);
-        }
-
-        result.techCrew = Array.from(techMap.values());
-        result.cabinCrew = cabinList;
-        result.excludedCrewCount = excludedCrewCount;
-        return result;
-      }
-
-      /**
-       * Reads text items with viewport coordinates from every page of a PDF buffer.
-       */
-      async function extractPdfPages(arrayBuffer) {
-        if (!window.pdfjsLib) {
-          throw new Error("PDF reader library is still loading. Please try again in a moment.");
-        }
-        const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
-        const pages = [];
-        for (let p = 1; p <= pdf.numPages; p++) {
-          const page = await pdf.getPage(p);
-          const viewport = page.getViewport({ scale: 1.0 });
-          const content = await page.getTextContent();
-          const items = [];
-          for (const item of content.items) {
-            const str = item.str.trim();
-            if (!str) continue;
-            const tx = pdfjsLib.Util.transform(viewport.transform, item.transform);
-            items.push({ x: tx[4], y: tx[5], str });
-          }
-          pages.push({ width: viewport.width, height: viewport.height, items });
-        }
-        return pages;
-      }
-
-      /**
-       * Loads, parses, and populates the form from an uploaded or shared PDF File object.
-       */
-      async function handleFile(file) {
-        if (!file) return;
-        statusText.textContent = "Reading " + file.name + "...";
-        try {
-          const buf = await file.arrayBuffer();
-          const pages = await extractPdfPages(buf);
-          const parsed = parseIFlightPages(pages);
-          populateForm(parsed);
-          const shownSectors = parsed.sectors.slice(0, SECTOR_ROWS);
-          const paxSectorCount = shownSectors.filter((s) => s.isPax).length;
-          const opSectorCount = shownSectors.length - paxSectorCount;
-          const checklistCount = shownSectors.length === 0 ? 1 : opSectorCount;
-          const details = [
-            parsed.techCrew.length + " tech crew",
-            parsed.cabinCrew.length + " cabin crew",
-            parsed.sectors.length + " sector" + (parsed.sectors.length === 1 ? "" : "s") +
-              (paxSectorCount ? " (" + paxSectorCount + " PAX skipped)" : ""),
-            checklistCount + " checklist page" + (checklistCount === 1 ? "" : "s")
-          ];
-          if (parsed.excludedCrewCount > 0) {
-            details.push(parsed.excludedCrewCount + " single-leg crew filtered");
-          }
-          statusText.textContent =
-            "Extracted " + (parsed.tripRef || file.name) + " (" + details.join(", ") + ").";
-        } catch (err) {
-          statusText.textContent = "Could not parse PDF: " + (err.message || "Unsupported format");
-        }
-      }
-
-      /**
-       * Replaces inputs, checkboxes, and textareas inside a cloned sheet with
-       * static styled elements so values never clip or shift during PDF/print rendering.
-       */
-      function flattenFormControls(origSheet, clonedSheet, doc) {
-        const svgNS = "http://www.w3.org/2000/svg";
-        const origInputs = origSheet.querySelectorAll("input");
-        const clonedInputs = clonedSheet.querySelectorAll("input");
-        clonedInputs.forEach((clonedInput, idx) => {
-          const orig = origInputs[idx];
-          if (clonedInput.type === "checkbox") {
-            const isChecked = orig ? orig.checked : clonedInput.checked;
-            const box = doc.createElement("div");
-            box.style.display = "inline-block";
-            box.style.width = "14px";
-            box.style.height = "14px";
-            box.style.verticalAlign = "middle";
-            box.style.lineHeight = "0";
-
-            // Inline SVG renders sharply and dead-center in both html2canvas and print
-            const svg = doc.createElementNS(svgNS, "svg");
-            svg.setAttribute("viewBox", "0 0 16 16");
-            svg.setAttribute("width", "14");
-            svg.setAttribute("height", "14");
-
-            const rect = doc.createElementNS(svgNS, "rect");
-            rect.setAttribute("x", "1");
-            rect.setAttribute("y", "1");
-            rect.setAttribute("width", "14");
-            rect.setAttribute("height", "14");
-            rect.setAttribute("rx", "2");
-            rect.setAttribute("fill", isChecked ? "#FFE8D6" : "#ffffff");
-            rect.setAttribute("stroke", "#6B705C");
-            rect.setAttribute("stroke-width", "1.6");
-            svg.appendChild(rect);
-
-            if (isChecked) {
-              const tick = doc.createElementNS(svgNS, "polyline");
-              tick.setAttribute("points", "3.5,8.2 6.8,11.5 12.5,4.8");
-              tick.setAttribute("fill", "none");
-              tick.setAttribute("stroke", "#6B705C");
-              tick.setAttribute("stroke-width", "2.1");
-              tick.setAttribute("stroke-linecap", "round");
-              tick.setAttribute("stroke-linejoin", "round");
-              svg.appendChild(tick);
+            // If arrival UTC is earlier than departure UTC and the PDF omitted (+1), it arrives the next day
+            if (!arrParsed.hasExplicitOffset && arrUtcMs <= depUtcMs) {
+                arrDayInput += 1;
+                arrUtcMs = wallClockToUtcMs(
+                    year, monthIndex, arrDayInput, arrParsed.h, arrParsed.m, arrSourceTz
+                );
             }
 
-            box.appendChild(svg);
-            clonedInput.parentNode.replaceChild(box, clonedInput);
-            return;
-          }
+            const depTargetTz = useLocalTime ? depTz : baseTz;
+            const arrTargetTz = useLocalTime ? arrTz : baseTz;
 
-          const val = orig ? orig.value : clonedInput.value;
-          const div = doc.createElement("div");
-          div.textContent = val || "\u00A0";
-          div.className = clonedInput.className;
-          div.style.boxSizing = "border-box";
-          div.style.display = "block";
-          div.style.whiteSpace = "nowrap";
-          div.style.overflow = "hidden";
-          div.style.lineHeight = "1.3";
-          div.style.paddingBottom = "1.5px";
-          if (clonedInput.classList.contains("trip-input")) {
-            div.style.display = "inline-block";
-            div.style.width = "122px";
-            div.style.minWidth = "115px";
-            div.style.borderBottom = "1px solid #A5A58D";
-          } else if (clonedInput.classList.contains("header-input")) {
-            div.style.display = "inline-block";
-            div.style.width = "34px";
-            div.style.minWidth = "34px";
-            div.style.borderBottom = "1px solid rgba(255, 232, 214, 0.75)";
-          }
-          clonedInput.parentNode.replaceChild(div, clonedInput);
-        });
-
-        const origTextareas = origSheet.querySelectorAll("textarea");
-        const clonedTextareas = clonedSheet.querySelectorAll("textarea");
-        clonedTextareas.forEach((clonedTa, idx) => {
-          const val = origTextareas[idx] ? origTextareas[idx].value : clonedTa.value;
-          const div = doc.createElement("div");
-          div.textContent = val || "\u00A0";
-          div.className = clonedTa.className;
-          div.style.whiteSpace = "pre-wrap";
-          div.style.overflow = "hidden";
-          div.style.lineHeight = "1.35";
-          clonedTa.parentNode.replaceChild(div, clonedTa);
-        });
-      }
-
-      /**
-       * Renders a single A5 form sheet element to a crisp canvas, locking exact
-       * 148x210 mm proportions and zero scroll offset for reliable mobile exports.
-       */
-      async function renderSheetToCanvas(sheet) {
-        const cfg = PAGE_CONFIGS[selectedPageSize] || PAGE_CONFIGS.a5;
-        // Boost capture resolution on full-page A4 so fine table text prints razor-sharp
-        const captureScale = cfg.fullPage ? 3.2 : 2.5;
-        return await window.html2canvas(sheet, {
-          scale: captureScale,
-          windowWidth: 1024,
-          scrollX: 0,
-          scrollY: 0,
-          useCORS: true,
-          backgroundColor: "#ffffff",
-          logging: false,
-          onclone: (clonedDoc) => {
-            clonedDoc.documentElement.style.margin = "0";
-            clonedDoc.documentElement.style.padding = "0";
-            clonedDoc.body.style.margin = "0";
-            clonedDoc.body.style.padding = "0";
-            clonedDoc.body.style.background = "#ffffff";
-
-            const clonedSheet = clonedDoc.getElementById(sheet.id);
-            if (!clonedSheet) return;
-            clonedSheet.style.boxShadow = "none";
-            clonedSheet.style.margin = "0";
-            clonedSheet.style.borderRadius = "0";
-            clonedSheet.style.borderRight = "none";
-            clonedSheet.style.boxSizing = "border-box";
-            clonedSheet.style.width = "148mm";
-            clonedSheet.style.maxWidth = "none";
-            clonedSheet.style.height = "210mm";
-            clonedSheet.style.minHeight = "210mm";
-            clonedSheet.style.padding = "9mm 7.5mm 6.5mm";
-            clonedSheet.style.display = "flex";
-            clonedSheet.style.flexDirection = "column";
-            clonedSheet.style.overflow = "hidden";
-            flattenFormControls(sheet, clonedSheet, clonedDoc);
-          }
-        });
-      }
-
-      /**
-       * Renders all form sheets sequentially into PNG data URLs and releases
-       * each temporary canvas immediately to avoid mobile memory pressure.
-       */
-      async function renderAllSheetImages() {
-        if (!window.html2canvas) {
-          throw new Error("PDF rendering library is still loading. Please try again in a moment.");
-        }
-        if (document.fonts && document.fonts.ready) {
-          try { await document.fonts.ready; } catch (_) {}
-        }
-        const sheets = getAllFormSheets();
-        const images = [];
-        for (let i = 0; i < sheets.length; i++) {
-          const canvas = await renderSheetToCanvas(sheets[i]);
-          images.push({
-            dataUrl: canvas.toDataURL("image/png"),
-            width: canvas.width,
-            height: canvas.height
-          });
-          canvas.width = 0;
-          canvas.height = 0;
-        }
-        return images;
-      }
-
-      /**
-       * Returns Page 1 plus all dynamically generated Catering Checklist sheets.
-       */
-      function getAllFormSheets() {
-        return [
-          document.getElementById("paperSheet"),
-          ...cateringContainer.querySelectorAll(".catering-sheet")
-        ].filter(Boolean);
-      }
-
-      const defaultDocTitle = document.title;
-
-      /**
-       * Sanitizes a dynamic value for cross-platform PDF filenames by replacing
-       * reserved characters (such as "/" in trip numbers) with "_" and trimming
-       * stray leading or trailing separators.
-       */
-      function sanitizeFileNamePart(value) {
-        return (value || "")
-          .replace(/\s*[\\/:*?"<>|]+\s*/g, "_")
-          .replace(/\s+/g, " ")
-          .trim()
-          .replace(/^[._\s-]+|[._\s-]+$/g, "");
-      }
-
-      /**
-       * Builds the base PDF filename (without ".pdf"):
-       * "MH Flight Details - <Destination> - <Trip No>"
-       * Uses Stn 2 as the destination, falling back to the first outbound sector's Arr code.
-       */
-      function getOutputBaseName() {
-        let rawDest = (document.getElementById("fStn2")?.value || "").trim();
-        if (!rawDest) {
-          const stn1 = (document.getElementById("fStn1")?.value || "").trim().toUpperCase();
-          const active = getActiveSectors();
-          const outbound = active.find((s) => s.arr && s.arr !== stn1) || active.find((s) => s.arr);
-          rawDest = outbound ? outbound.arr : "";
-        }
-        if (rawDest.length <= 3) rawDest = rawDest.toUpperCase();
-
-        const rawRef = (document.getElementById("fTripRef")?.value || "").trim();
-        const safeDest = sanitizeFileNamePart(rawDest);
-        const safeRef = sanitizeFileNamePart(rawRef);
-
-        const parts = ["MH Flight Details"];
-        if (safeDest) parts.push(safeDest);
-        if (safeRef) parts.push(safeRef);
-        return parts.join(" - ");
-      }
-
-      /**
-       * Builds the output PDF matching the chosen layout:
-       * - A4 landscape: 2 pages side-by-side per sheet
-       * - A4 portrait:  1 full page per sheet
-       * - A5 landscape: 2 pages side-by-side resized to fit per sheet
-       * - A5 portrait:  1 full page per sheet
-       * - A6 portrait:  1 page resized proportionally to fit per sheet
-       * Optionally accepts pre-rendered images to avoid double-rendering on fallback.
-       */
-      async function buildOutputPdf(preRenderedImages) {
-        const cfg = PAGE_CONFIGS[selectedPageSize] || PAGE_CONFIGS.a5;
-
-        if (!window.jspdf) {
-          throw new Error("PDF libraries are still loading. Please try again in a moment.");
+            return {
+                depRes: utcMsToAirportClock(depUtcMs, year, monthIndex, origDay, depTargetTz),
+                arrRes: utcMsToAirportClock(arrUtcMs, year, monthIndex, origDay, arrTargetTz)
+            };
         }
 
-        const images = Array.isArray(preRenderedImages)
-          ? preRenderedImages
-          : await renderAllSheetImages();
+        function buildDisplayEvents(daysInMonth) {
+            const base = (state.homeBase || 'KUL').toUpperCase();
+            const daySectors = {};
+            const origDays = Object.keys(state.events).map(Number).sort((a, b) => a - b);
 
-        const { jsPDF } = window.jspdf;
-        const pdf = new jsPDF({
-          orientation: cfg.orientation,
-          unit: "mm",
-          format: cfg.format
-        });
-
-        const useBlankFirst = shouldInsertBlankFirstPage();
-        const slots = useBlankFirst ? [null, ...images] : [...images];
-        const sheetCount = Math.ceil(slots.length / cfg.perSheet);
-        const padX = cfg.slotPadX || 0;
-        const padY = cfg.slotPadY || 0;
-
-        if (cfg.perSheet === 1) {
-          const availW = cfg.pageW - padX * 2;
-          const availH = cfg.pageH - padY * 2;
-          images.forEach((img, idx) => {
-            if (idx > 0) pdf.addPage(cfg.format, cfg.orientation);
-            const ratio = img.height / img.width;
-            let renderW = availW;
-            let renderH = renderW * ratio;
-            if (renderH > availH) {
-              renderH = availH;
-              renderW = renderH / ratio;
-            }
-            const offsetX = (cfg.pageW - renderW) / 2;
-            const offsetY = (cfg.pageH - renderH) / 2;
-            pdf.addImage(img.dataUrl, "PNG", offsetX, offsetY, renderW, renderH, undefined, "FAST");
-          });
-        } else {
-          const slotW = cfg.pageW / 2;
-          const slotH = cfg.pageH;
-          const availW = slotW - padX * 2;
-          const availH = slotH - padY * 2;
-
-          for (let s = 0; s < sheetCount; s++) {
-            if (s > 0) pdf.addPage(cfg.format, cfg.orientation);
-
-            for (let slot = 0; slot < 2; slot++) {
-              const img = slots[s * 2 + slot];
-              if (!img) continue;
-              const ratio = img.height / img.width;
-              let renderW = availW;
-              let renderH = renderW * ratio;
-              if (renderH > availH) {
-                renderH = availH;
-                renderW = renderH / ratio;
-              }
-              const offsetX = slot * slotW + (slotW - renderW) / 2;
-              const offsetY = (slotH - renderH) / 2;
-              pdf.addImage(img.dataUrl, "PNG", offsetX, offsetY, renderW, renderH, undefined, "FAST");
-            }
-
-            // Subtle dashed center cut/fold guide in soft sage (#B7B7A4)
-            pdf.setDrawColor(183, 183, 164);
-            pdf.setLineWidth(0.25);
-            if (typeof pdf.setLineDashPattern === "function") {
-              pdf.setLineDashPattern([2, 2], 0);
-              pdf.line(slotW, 0, slotW, cfg.pageH);
-              pdf.setLineDashPattern([], 0);
-            } else {
-              pdf.line(slotW, 0, slotW, cfg.pageH);
-            }
-          }
-        }
-
-        const baseName = getOutputBaseName();
-        const fileName = baseName + ".pdf";
-        if (typeof pdf.setProperties === "function") {
-          pdf.setProperties({ title: baseName });
-        }
-        return { pdf, fileName, pageCount: images.length, sheetCount, cfg, hasBlankFirst: useBlankFirst };
-      }
-
-      /**
-       * Generates and downloads a PDF matching the currently selected print layout.
-       */
-      async function saveAsPdf() {
-        const btn = document.getElementById("btnSavePdf");
-        const originalLabel = btn.textContent;
-        const cfg = PAGE_CONFIGS[selectedPageSize] || PAGE_CONFIGS.a5;
-        const totalPages = getAllFormSheets().length;
-        const useBlankFirst = shouldInsertBlankFirstPage();
-        const totalSheets = Math.ceil((totalPages + (useBlankFirst ? 1 : 0)) / cfg.perSheet);
-
-        btn.disabled = true;
-        btn.textContent = "Saving...";
-        statusText.textContent =
-          "Building " + totalSheets + "-sheet " + cfg.label +
-          " PDF (" + totalPages + " page" + (totalPages === 1 ? "" : "s") +
-          (useBlankFirst ? " + blank p.1" : "") + ")...";
-
-        try {
-          const { pdf, fileName, pageCount, sheetCount, hasBlankFirst } = await buildOutputPdf();
-          pdf.save(fileName);
-          statusText.textContent =
-            "Saved " + fileName + " (" + sheetCount + " sheet" +
-            (sheetCount === 1 ? "" : "s") + ", " + pageCount + " page" +
-            (pageCount === 1 ? "" : "s") + (hasBlankFirst ? " + blank p.1" : "") + ").";
-        } catch (err) {
-          statusText.textContent = "Could not save PDF: " + (err.message || "Unexpected error");
-        } finally {
-          btn.disabled = false;
-          btn.textContent = originalLabel;
-        }
-      }
-
-      /**
-       * Populates #printStagingContainer with atomic rasterized <img> spreads/singles.
-       * Eliminates Chromium table-header duplication, clipped sector rows, and mobile font-boost drift.
-       */
-      async function populatePrintStagingWithImages(images) {
-        const cfg = PAGE_CONFIGS[selectedPageSize] || PAGE_CONFIGS.a5;
-        printStagingContainer.innerHTML = "";
-        const printItems = shouldInsertBlankFirstPage() ? [null, ...images] : [...images];
-        const decodePromises = [];
-
-        if (cfg.perSheet === 2) {
-          const spreadClass = "print-spread spread-" + selectedPageSize;
-          for (let i = 0; i < printItems.length; i += 2) {
-            const spread = document.createElement("div");
-            spread.className = spreadClass;
-
-            for (let slot = 0; slot < 2; slot++) {
-              const slotEl = document.createElement("div");
-              slotEl.className = "print-slot";
-              const item = printItems[i + slot];
-              if (item) {
-                const img = document.createElement("img");
-                img.className = "print-page-img";
-                img.alt = "Crew trip form page";
-                img.src = item.dataUrl;
-                slotEl.appendChild(img);
-                if (typeof img.decode === "function") {
-                  decodePromises.push(img.decode().catch(() => {}));
+            // Auto-detect source time mode for older saved rosters if needed
+            let effectiveSourceMode = state.sourceTimeMode;
+            if (!effectiveSourceMode || effectiveSourceMode === 'auto') {
+                const flatSectors = [];
+                for (const d of origDays) {
+                    const ev = state.events[d];
+                    if (ev && ev.sectors) {
+                        ev.sectors.forEach((sec, idx) => {
+                            let depStn = sec.depStn;
+                            let arrStn = sec.arrStn;
+                            if (!depStn || !arrStn) {
+                                if (ev.type === 'outbound') { depStn = depStn || base; arrStn = arrStn || ev.code; }
+                                else if (ev.type === 'return') { depStn = depStn || ev.code; arrStn = arrStn || base; }
+                                else if (ev.type === 'turnaround') {
+                                    depStn = depStn || (idx === 0 ? base : ev.code);
+                                    arrStn = arrStn || (idx === 0 ? ev.code : base);
+                                }
+                            }
+                            flatSectors.push({ ...sec, depStn, arrStn });
+                        });
+                    }
                 }
-              }
-              spread.appendChild(slotEl);
-            }
-            printStagingContainer.appendChild(spread);
-          }
-        } else {
-          const singleClass = "print-single single-" + selectedPageSize;
-          images.forEach((item) => {
-            const wrapper = document.createElement("div");
-            wrapper.className = singleClass;
-            const img = document.createElement("img");
-            img.className = "print-page-img";
-            img.alt = "Crew trip form page";
-            img.src = item.dataUrl;
-            wrapper.appendChild(img);
-            if (typeof img.decode === "function") {
-              decodePromises.push(img.decode().catch(() => {}));
-            }
-            printStagingContainer.appendChild(wrapper);
-          });
-        }
-
-        if (decodePromises.length) {
-          await Promise.all(decodePromises);
-        }
-        document.body.classList.add("print-staged");
-      }
-
-      /**
-       * Populates #printStagingContainer synchronously with cloned HTML for direct Ctrl+P printing.
-       */
-      function preparePrintView() {
-        const cfg = PAGE_CONFIGS[selectedPageSize] || PAGE_CONFIGS.a5;
-        if (cfg.perSheet !== 2 && !cfg.scaleToFit) {
-          cleanupPrintView();
-          document.title = getOutputBaseName();
-          return;
-        }
-        document.title = getOutputBaseName();
-        if (printStagingContainer.childElementCount > 0) return;
-
-        const sheets = getAllFormSheets();
-        const printItems = shouldInsertBlankFirstPage() ? [null, ...sheets] : sheets;
-
-        if (cfg.perSheet === 2) {
-          const spreadClass = "print-spread spread-" + selectedPageSize;
-
-          for (let i = 0; i < printItems.length; i += 2) {
-            const spread = document.createElement("div");
-            spread.className = spreadClass;
-
-            for (let slot = 0; slot < 2; slot++) {
-              const slotEl = document.createElement("div");
-              slotEl.className = "print-slot";
-              const srcSheet = printItems[i + slot];
-              if (srcSheet) {
-                const clone = srcSheet.cloneNode(true);
-                clone.removeAttribute("id");
-                clone.querySelectorAll("[id]").forEach((el) => el.removeAttribute("id"));
-                flattenFormControls(srcSheet, clone, document);
-                slotEl.appendChild(clone);
-              }
-              spread.appendChild(slotEl);
+                effectiveSourceMode = detectSourceTimeModeFromSectors(flatSectors, base, state.year, state.monthIndex);
             }
 
-            printStagingContainer.appendChild(spread);
-          }
-        } else {
-          const singleClass = "print-single single-" + selectedPageSize;
-          sheets.forEach((srcSheet) => {
-            const wrapper = document.createElement("div");
-            wrapper.className = singleClass;
-            const clone = srcSheet.cloneNode(true);
-            clone.removeAttribute("id");
-            clone.querySelectorAll("[id]").forEach((el) => el.removeAttribute("id"));
-            flattenFormControls(srcSheet, clone, document);
-            wrapper.appendChild(clone);
-            printStagingContainer.appendChild(wrapper);
-          });
+            // 1. Resolve all sector times (including carry-in <= 0 and carry-out > daysInMonth)
+            for (const origDay of origDays) {
+                const ev = state.events[origDay];
+                if (!ev || ev.type === 'layover' || !ev.sectors || ev.sectors.length === 0) continue;
+
+                ev.sectors.forEach((sector, sIdx) => {
+                    let depStn = sector.depStn;
+                    let arrStn = sector.arrStn;
+
+                    if (!depStn || !arrStn) {
+                        if (ev.type === 'outbound') {
+                            depStn = depStn || base;
+                            arrStn = arrStn || ev.code;
+                        } else if (ev.type === 'return') {
+                            depStn = depStn || ev.code;
+                            arrStn = arrStn || base;
+                        } else if (ev.type === 'turnaround') {
+                            if (sIdx === 0) {
+                                depStn = depStn || base;
+                                arrStn = arrStn || ev.code;
+                            } else {
+                                depStn = depStn || ev.code;
+                                arrStn = arrStn || base;
+                            }
+                        }
+                    }
+
+                    const { depRes, arrRes } = resolveSectorTimes(
+                        state.year,
+                        state.monthIndex,
+                        origDay,
+                        { ...sector, depStn, arrStn },
+                        base,
+                        effectiveSourceMode,
+                        state.useLocalTime
+                    );
+
+                    // Place the sector on its actual departure day (may be <= 0 or > daysInMonth for cross-month trips)
+                    const targetDay = origDay + depRes.dayDiff;
+                    const arrRelDiff = arrRes.dayDiff - depRes.dayDiff;
+                    const formattedArr = arrRelDiff > 0
+                        ? `${arrRes.time}(+${arrRelDiff})`
+                        : (arrRelDiff < 0 ? `${arrRes.time}(${arrRelDiff})` : arrRes.time);
+
+                    if (!daySectors[targetDay]) daySectors[targetDay] = [];
+                    daySectors[targetDay].push({
+                        flt: sector.flt,
+                        depStn: (depStn || '').toUpperCase(),
+                        arrStn: (arrStn || '').toUpperCase(),
+                        dep: depRes.time,
+                        arr: formattedArr,
+                        arrRelDiff
+                    });
+                });
+            }
+
+            // 2. Build full timeline with strict Home-Base (KUL) to Home-Base (KUL) trip continuity
+            const timelineEvents = {};
+            const sortedDays = Object.keys(daySectors).map(Number).sort((a, b) => a - b);
+            let awayAt = null;
+            let lastProcessedDay = 0;
+
+            const fillAwayDays = (fromDay, toDay, stationCode) => {
+                if (!stationCode) return;
+                const city = AIRPORT_CITIES[stationCode] || stationCode;
+                const start = Math.max(1, fromDay);
+                const end = Math.min(daysInMonth, toDay);
+                for (let d = start; d <= end; d++) {
+                    if (!timelineEvents[d]) {
+                        timelineEvents[d] = {
+                            type: 'layover',
+                            code: stationCode,
+                            city,
+                            sectors: []
+                        };
+                    }
+                }
+            };
+
+            // If the first recorded flight starts away from KUL (carry-in from previous month without outbound row),
+            // mark all days from day 1 up to that flight as AWAY at that station.
+            if (sortedDays.length > 0) {
+                const firstDay = sortedDays[0];
+                const firstDep = (daySectors[firstDay][0].depStn || '').toUpperCase();
+                if (firstDep && firstDep !== base) {
+                    awayAt = firstDep;
+                    lastProcessedDay = Math.min(0, firstDay - 1);
+                }
+            }
+
+            for (const day of sortedDays) {
+                const sectors = daySectors[day];
+                if (!sectors || sectors.length === 0) continue;
+
+                // Fill any intermediate layover days if the crew was away from KUL before this flight day
+                if (awayAt && day > lastProcessedDay + 1) {
+                    fillAwayDays(lastProcessedDay + 1, day - 1, awayAt);
+                }
+
+                const firstDep = (sectors[0].depStn || '').toUpperCase();
+                const lastSector = sectors[sectors.length - 1];
+                const lastArr = (lastSector.arrStn || '').toUpperCase();
+                const awayStations = sectors
+                    .flatMap(s => [s.depStn, s.arrStn])
+                    .map(stn => (stn || '').toUpperCase())
+                    .filter(stn => stn && stn !== base);
+
+                // Pick primary away station (for outbound use final away destination; for return use origin away station)
+                const primaryCode = (lastArr && lastArr !== base)
+                    ? lastArr
+                    : (awayStations[0] || firstDep || lastArr);
+                const primaryCity = AIRPORT_CITIES[primaryCode] || primaryCode;
+
+                let type = 'turnaround';
+                if (firstDep === base && lastArr === base) {
+                    type = 'turnaround';
+                    timelineEvents[day] = { type, code: primaryCode, city: primaryCity, sectors };
+                    awayAt = null;
+                    lastProcessedDay = day;
+                } else if (lastArr === base && firstDep !== base) {
+                    // Return to KUL: if overnight crossing midnight, mark departure day AWAY (with times) and arrival day HOME
+                    if ((lastSector.arrRelDiff || 0) > 0) {
+                        const arrivalDay = day + lastSector.arrRelDiff;
+                        timelineEvents[day] = {
+                            type: 'layover',
+                            code: primaryCode,
+                            city: primaryCity,
+                            sectors
+                        };
+                        if (arrivalDay > day + 1) {
+                            fillAwayDays(day + 1, arrivalDay - 1, primaryCode);
+                        }
+                        if (!timelineEvents[arrivalDay]) {
+                            timelineEvents[arrivalDay] = {
+                                type: 'return',
+                                code: primaryCode,
+                                city: primaryCity,
+                                sectors: []
+                            };
+                        }
+                        awayAt = null;
+                        lastProcessedDay = arrivalDay;
+                    } else {
+                        timelineEvents[day] = {
+                            type: 'return',
+                            code: primaryCode,
+                            city: primaryCity,
+                            sectors
+                        };
+                        awayAt = null;
+                        lastProcessedDay = day;
+                    }
+                } else {
+                    // Ends at an away station (either departing KUL or continuing away from KUL)
+                    type = 'outbound';
+                    timelineEvents[day] = { type, code: primaryCode, city: primaryCity, sectors };
+                    awayAt = lastArr || primaryCode;
+                    lastProcessedDay = day;
+                }
+            }
+
+            // If the last flight of the roster ended away from KUL (carry-out into next month without return row),
+            // mark all remaining days of the month as AWAY at that station.
+            if (awayAt && lastProcessedDay < daysInMonth) {
+                fillAwayDays(lastProcessedDay + 1, daysInMonth, awayAt);
+            }
+
+            // 3. Return only events falling within the displayed month (1..daysInMonth)
+            const displayEvents = {};
+            for (let d = 1; d <= daysInMonth; d++) {
+                if (timelineEvents[d]) {
+                    displayEvents[d] = timelineEvents[d];
+                }
+            }
+            return displayEvents;
         }
 
-        document.body.classList.add("print-staged");
-      }
-
-      /**
-       * Clears the temporary print staging DOM after printing completes.
-       */
-      function cleanupPrintView() {
-        document.title = defaultDocTitle;
-        document.body.classList.remove("print-staged");
-        printStagingContainer.innerHTML = "";
-      }
-
-      /**
-       * Fallback when native window.print() is blocked inside a preview iframe or
-       * after an async capture: opens an auto-printing PDF reusing pre-rendered images.
-       */
-      async function printFormFallback(preRenderedImages) {
-        const btn = document.getElementById("btnPrint");
-        const originalLabel = btn.textContent;
-        btn.disabled = true;
-        btn.textContent = "Preparing...";
-        const cfg = PAGE_CONFIGS[selectedPageSize] || PAGE_CONFIGS.a5;
-        const totalPages = getAllFormSheets().length;
-        const useBlankFirst = shouldInsertBlankFirstPage();
-        const totalSheets = Math.ceil((totalPages + (useBlankFirst ? 1 : 0)) / cfg.perSheet);
-        statusText.textContent =
-          "Direct print blocked here. Building " + totalSheets + "-sheet " +
-          cfg.label + " print-ready PDF (" + totalPages + " page" +
-          (totalPages === 1 ? "" : "s") + (useBlankFirst ? " + blank p.1" : "") + ")...";
-
-        try {
-          const { pdf, fileName, pageCount, sheetCount, hasBlankFirst } = await buildOutputPdf(preRenderedImages);
-          pdf.autoPrint();
-          const blob = pdf.output("blob");
-          const blobUrl = URL.createObjectURL(blob);
-          const win = window.open(blobUrl, "_blank");
-          if (win) {
-            statusText.textContent =
-              "Opened print-ready " + cfg.label + " PDF (" + sheetCount + " sheet" +
-              (sheetCount === 1 ? "" : "s") + ", " + pageCount + " page" +
-              (pageCount === 1 ? "" : "s") + (hasBlankFirst ? " + blank p.1" : "") + ") in a new tab.";
-            setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
-          } else {
-            pdf.save(fileName);
-            URL.revokeObjectURL(blobUrl);
-            statusText.textContent =
-              "Pop-up blocked \u2014 downloaded " + fileName + " (" + sheetCount +
-              " sheet" + (sheetCount === 1 ? "" : "s") + ") to print.";
-          }
-        } catch (err) {
-          statusText.textContent = "Could not prepare print PDF: " + (err.message || "Unexpected error");
-        } finally {
-          btn.disabled = false;
-          btn.textContent = originalLabel;
-        }
-      }
-
-      /**
-       * Renders crisp atomic page images before calling window.print() so mobile Chrome
-       * never duplicates table headers, clips rows, or adds trailing blank pages.
-       * Falls back to synchronous HTML staging or PDF export if needed.
-       */
-      async function printForm() {
-        const btn = document.getElementById("btnPrint");
-        const originalLabel = btn.textContent;
-        let renderedImages = null;
-
-        try {
-          if (window.html2canvas) {
-            btn.disabled = true;
-            btn.textContent = "Preparing...";
-            statusText.textContent = "Preparing crisp print layout...";
-            renderedImages = await renderAllSheetImages();
-            await populatePrintStagingWithImages(renderedImages);
-            btn.disabled = false;
-            btn.textContent = originalLabel;
-          } else {
-            preparePrintView();
-          }
-        } catch (err) {
-          btn.disabled = false;
-          btn.textContent = originalLabel;
-          cleanupPrintView();
-          preparePrintView();
+        function formatTimeCompactHtml(timeStr) {
+            if (!timeStr) return '';
+            const m = String(timeStr).match(/^(\d{1,2}:\d{2})\(([+-]\d+)\)$/);
+            if (!m) return timeStr;
+            return `${m[1]}<sup class="text-[0.72em] font-bold leading-none ml-[0.5px]">${m[2]}</sup>`;
         }
 
-        let printStarted = false;
-        const onBeforePrint = () => { printStarted = true; };
-        const onAfterPrint = () => { cleanupPrintView(); };
-        window.addEventListener("beforeprint", onBeforePrint, { once: true });
-        window.addEventListener("afterprint", onAfterPrint, { once: true });
-
-        try {
-          document.title = getOutputBaseName();
-          window.print();
-        } catch (err) {
-          window.removeEventListener("beforeprint", onBeforePrint);
-          window.removeEventListener("afterprint", onAfterPrint);
-          cleanupPrintView();
-          printFormFallback(renderedImages);
-          return;
+        // =====================================================================
+        // ROSTER PARSING (PDF, EXCEL & OCR FALLBACK)
+        // =====================================================================
+        function normalizeText(str) {
+            if (!str) return '';
+            // Fix Greek/Cyrillic homoglyphs occasionally found in Sabre/PDF exports (e.g. ΒΡΝ -> BPN)
+            const homoglyphs = {
+                'Α': 'A', 'Β': 'B', 'Ε': 'E', 'Ζ': 'Z', 'Η': 'H', 'Ι': 'I', 'Κ': 'K',
+                'Μ': 'M', 'Ν': 'N', 'Ο': 'O', 'Ρ': 'P', 'Τ': 'T', 'Υ': 'Y', 'Χ': 'X',
+                'А': 'A', 'В': 'B', 'Е': 'E', 'К': 'K', 'М': 'M', 'Н': 'H', 'О': 'O',
+                'Р': 'P', 'С': 'C', 'Т': 'T', 'Х': 'X'
+            };
+            return String(str)
+                .replace(/[ΑΒΕΖΗΙΚΜΝΟΡΤΥΧАВЕКМНОРСТХ]/g, ch => homoglyphs[ch] || ch)
+                .replace(/\u00A0/g, ' ')
+                .replace(/\s+/g, ' ')
+                .trim();
         }
 
-        setTimeout(() => {
-          window.removeEventListener("beforeprint", onBeforePrint);
-          if (!printStarted) {
-            window.removeEventListener("afterprint", onAfterPrint);
-            cleanupPrintView();
-            printFormFallback(renderedImages);
-          }
-        }, 700);
-      }
-
-      // Event Listeners
-      document.getElementById("pdfInput").addEventListener("change", function (e) {
-        if (e.target.files && e.target.files[0]) {
-          handleFile(e.target.files[0]);
-          e.target.value = "";
+        async function handleRosterUpload(event) {
+            const file = event.target.files && event.target.files[0];
+            if (!file) return;
+            await processRosterFile(file);
+            event.target.value = '';
         }
-      });
 
-      const dropZone = document.getElementById("dropZone");
-      dropZone.addEventListener("click", () => document.getElementById("pdfInput").click());
-      dropZone.addEventListener("dragover", (e) => {
-        e.preventDefault();
-        dropZone.classList.add("border-[#6B705C]", "bg-[#f3e1d3]");
-      });
-      dropZone.addEventListener("dragleave", () => {
-        dropZone.classList.remove("border-[#6B705C]", "bg-[#f3e1d3]");
-      });
-      dropZone.addEventListener("drop", (e) => {
-        e.preventDefault();
-        dropZone.classList.remove("border-[#6B705C]", "bg-[#f3e1d3]");
-        if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-          handleFile(e.dataTransfer.files[0]);
-        }
-      });
+        async function processRosterFile(file) {
+            const name = (file.name || '').toLowerCase();
+            showStatus(`Reading "${file.name}"...`, 'info');
 
-      // Keep Trip Reference synced between Page 1 and all Catering Checklist pages
-      document.getElementById("fTripRef").addEventListener("input", (e) => {
-        syncTripRef(e.target.value, e.target);
-      });
-      cateringContainer.addEventListener("input", (e) => {
-        if (e.target && e.target.classList.contains("catering-trip-input")) {
-          syncTripRef(e.target.value, e.target);
-        }
-      });
-      // Automatically add, update, or remove Catering Checklists as sectors or PAX notes are edited
-      sectorBody.addEventListener("input", (e) => {
-        const t = e.target;
-        if (!t) return;
-        if (
-          t.hasAttribute("data-sec-mh") ||
-          t.hasAttribute("data-sec-dep") ||
-          t.hasAttribute("data-sec-arr") ||
-          t.hasAttribute("data-sec-tdep") ||
-          t.hasAttribute("data-sec-actop") ||
-          t.hasAttribute("data-sec-acbot") ||
-          t.hasAttribute("data-sec-note")
-        ) {
-          syncCateringChecklists();
-        }
-      });
+            try {
+                let parsed = null;
+                if (name.endsWith('.xlsx') || name.endsWith('.xls') || name.endsWith('.csv')) {
+                    parsed = await parseExcelRoster(file);
+                } else if (name.endsWith('.pdf') || file.type === 'application/pdf') {
+                    parsed = await parsePdfRoster(file);
+                } else {
+                    throw new Error('Unsupported file format. Please upload a PDF, XLSX, XLS, or CSV roster file.');
+                }
 
-      if (pageSizeSelect) {
-        pageSizeSelect.addEventListener("change", (e) => {
-          applyPageSize(e.target.value);
+                if (!parsed || Object.keys(parsed.events).length === 0) {
+                    throw new Error('No operating flights were found in this file. Please ensure it is a monthly Crew Roster Report.');
+                }
+
+                state.year = parsed.year;
+                state.monthIndex = parsed.monthIndex;
+                state.crewName = parsed.crewName || '';
+                state.homeBase = parsed.homeBase || 'KUL';
+                state.sourceTimeMode = parsed.sourceTimeMode || 'auto';
+                state.events = parsed.events;
+
+                saveStateToStorage();
+                renderCalendar();
+
+                const daysInLoadedMonth = new Date(state.year, state.monthIndex + 1, 0).getDate();
+                const displayEvents = buildDisplayEvents(daysInLoadedMonth);
+                const activeDays = Object.keys(displayEvents).length;
+                showStatus(
+                    `Loaded ${MONTH_NAMES[state.monthIndex]} ${state.year} roster (${activeDays} duty/layover day${activeDays === 1 ? '' : 's'}). Saved offline on this device.`,
+                    'success'
+                );
+            } catch (err) {
+                console.error('Roster upload error:', err);
+                showStatus(err.message || 'Could not parse the uploaded roster file.', 'error');
+            }
+        }
+
+        async function parseExcelRoster(file) {
+            if (!window.XLSX) {
+                throw new Error('Excel parser library failed to load. Please check your internet connection.');
+            }
+            const buffer = await file.arrayBuffer();
+            const workbook = XLSX.read(buffer, { type: 'array' });
+            const lines = [];
+
+            for (const sheetName of workbook.SheetNames) {
+                const sheet = workbook.Sheets[sheetName];
+                const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: false, defval: '' });
+                for (const row of rows) {
+                    const cleaned = row.map(cell => normalizeText(cell)).filter(Boolean);
+                    if (cleaned.length > 0) {
+                        lines.push(cleaned.join(' | '));
+                    }
+                }
+            }
+
+            return parseRosterLines(lines);
+        }
+
+        async function parsePdfRoster(file) {
+            if (!window.pdfjsLib) {
+                throw new Error('PDF parser library failed to load. Please check your internet connection.');
+            }
+            const buffer = await file.arrayBuffer();
+            const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
+            const lines = [];
+            let totalChars = 0;
+
+            for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+                const page = await pdf.getPage(pageNum);
+                const viewport = page.getViewport({ scale: 1.0 });
+                const textContent = await page.getTextContent();
+                const items = [];
+
+                for (const item of textContent.items) {
+                    const str = normalizeText(item.str);
+                    if (!str) continue;
+                    totalChars += str.length;
+                    const tx = pdfjsLib.Util.transform(viewport.transform, item.transform);
+                    items.push({
+                        str,
+                        x: tx[4],
+                        y: tx[5],
+                        w: Math.abs(item.width || 0)
+                    });
+                }
+
+                // Group text items into visual lines by Y coordinate
+                items.sort((a, b) => a.y - b.y || a.x - b.x);
+                const yTolerance = 4.5;
+                const rowGroups = [];
+
+                for (const it of items) {
+                    let group = rowGroups.find(g => Math.abs(g.y - it.y) <= yTolerance);
+                    if (!group) {
+                        group = { y: it.y, items: [] };
+                        rowGroups.push(group);
+                    }
+                    group.items.push(it);
+                }
+
+                for (const group of rowGroups) {
+                    group.items.sort((a, b) => a.x - b.x);
+                    let line = '';
+                    let prevEnd = null;
+                    for (const it of group.items) {
+                        if (prevEnd !== null) {
+                            const gap = it.x - prevEnd;
+                            if (gap > 2.5) line += ' ';
+                        }
+                        line += it.str;
+                        prevEnd = it.x + it.w;
+                    }
+                    if (line.trim()) lines.push(line.trim());
+                }
+            }
+
+            // If selectable text was found, parse it directly
+            if (totalChars >= 40) {
+                const parsed = parseRosterLines(lines);
+                if (parsed && Object.keys(parsed.events).length > 0) {
+                    return parsed;
+                }
+            }
+
+            // Fallback: attempt parsing any extracted lines even if character count is low
+            return parseRosterLines(lines);
+        }
+
+        function extractDatesFromLine(line) {
+            const results = [];
+            if (!line) return results;
+
+            // Remove "Updated Date" timestamps (e.g. "02-Dec-2026 05.25") so they don't confuse duty dates
+            const cleaned = line.replace(/\b\d{1,2}-[A-Za-z]{3}-\d{2,4}\s+\d{2}\.\d{2}\b/g, '');
+
+            // Format 1: DD-MMM-YYYY or DD-MMM-YY or DD MMM YYYY (e.g. 01-Jan-2027, 1-Jan-27, 01 Jan 2027)
+            const dmyTextRegex = /\b(\d{1,2})[-\s]([A-Za-z]{3})[-\s](\d{2,4})\b/g;
+            for (const m of cleaned.matchAll(dmyTextRegex)) {
+                const day = parseInt(m[1], 10);
+                const month = MONTH_ABBR[m[2].toUpperCase()];
+                let year = parseInt(m[3], 10);
+                if (year < 100) year += 2000;
+                if (month !== undefined && day >= 1 && day <= 31 && year >= 2000 && year <= 2100) {
+                    results.push({ year, month, day });
+                }
+            }
+            if (results.length > 0) return results;
+
+            // Format 2: ISO YYYY-MM-DD (e.g. 2027-01-01)
+            const isoRegex = /\b(20\d{2})-(\d{1,2})-(\d{1,2})\b/g;
+            for (const m of cleaned.matchAll(isoRegex)) {
+                const year = parseInt(m[1], 10);
+                const month = parseInt(m[2], 10) - 1;
+                const day = parseInt(m[3], 10);
+                if (month >= 0 && month <= 11 && day >= 1 && day <= 31) {
+                    results.push({ year, month, day });
+                }
+            }
+            if (results.length > 0) return results;
+
+            // Format 3: DD/MM/YYYY (e.g. 01/01/2027)
+            const slashRegex = /\b(\d{1,2})\/(\d{1,2})\/(20\d{2})\b/g;
+            for (const m of cleaned.matchAll(slashRegex)) {
+                const day = parseInt(m[1], 10);
+                const month = parseInt(m[2], 10) - 1;
+                const year = parseInt(m[3], 10);
+                if (month >= 0 && month <= 11 && day >= 1 && day <= 31) {
+                    results.push({ year, month, day });
+                }
+            }
+
+            return results;
+        }
+
+        function parseRosterLines(rawLines) {
+            const lines = rawLines.map(normalizeText).filter(Boolean);
+            const fullText = lines.join('\n');
+
+            // 1. Detect Target Month & Year (handles cross-month ranges like 30-Dec-2026 to 02-Feb-2027)
+            let year = state.year;
+            let monthIndex = state.monthIndex;
+
+            const rangeMatch = fullText.match(/(\d{1,2})[-\s]([A-Za-z]{3})[-\s](\d{2,4})\s+to\s+(\d{1,2})[-\s]([A-Za-z]{3})[-\s](\d{2,4})/i);
+            if (rangeMatch) {
+                const m1 = MONTH_ABBR[rangeMatch[2].toUpperCase()];
+                const m2 = MONTH_ABBR[rangeMatch[5].toUpperCase()];
+                let y1 = parseInt(rangeMatch[3], 10);
+                let y2 = parseInt(rangeMatch[6], 10);
+                if (y1 < 100) y1 += 2000;
+                if (y2 < 100) y2 += 2000;
+                if (m1 !== undefined && m2 !== undefined) {
+                    const startUtc = Date.UTC(y1, m1, parseInt(rangeMatch[1], 10));
+                    const endUtc = Date.UTC(y2, m2, parseInt(rangeMatch[4], 10));
+                    // Midpoint of the roster range always lands inside the primary calendar month
+                    const midDate = new Date((startUtc + endUtc) / 2);
+                    year = midDate.getUTCFullYear();
+                    monthIndex = midDate.getUTCMonth();
+                }
+            } else {
+                // Count all duty dates by (year, month) and pick the dominant month
+                const monthCounts = {};
+                for (const line of lines) {
+                    if (/Roster Report/i.test(line)) continue;
+                    const found = extractDatesFromLine(line);
+                    if (found.length > 0) {
+                        const d = found[0];
+                        const key = `${d.year}-${d.month}`;
+                        monthCounts[key] = (monthCounts[key] || 0) + 1;
+                    }
+                }
+                const topMonth = Object.entries(monthCounts).sort((a, b) => b[1] - a[1])[0];
+                if (topMonth) {
+                    const [yStr, mStr] = topMonth[0].split('-');
+                    year = parseInt(yStr, 10);
+                    monthIndex = parseInt(mStr, 10);
+                }
+            }
+
+            // 2. Detect Crew Name & Home Base (e.g. "NAME | 1234567 | NBA | KUL | FS")
+            let crewName = '';
+            let homeBase = 'KUL';
+
+            const crewHeaderMatch = fullText.match(/^([A-Z][A-Z\s.'/-]{3,})\s*\|\s*\d{4,}\s*\|\s*[A-Z0-9]+\s*\|\s*([A-Z]{3})\b/m);
+            if (crewHeaderMatch) {
+                crewName = crewHeaderMatch[1].trim();
+                homeBase = crewHeaderMatch[2].toUpperCase();
+            }
+
+            // 3. Merge wrapped continuation lines (e.g. "MED" followed by "02:37(+1)" on the next line)
+            const mergedLines = [];
+            for (let i = 0; i < lines.length; i++) {
+                let line = lines[i];
+                if (/^\d{2}:\d{2}\([+-]\d\)/.test(line) && mergedLines.length > 0) {
+                    mergedLines[mergedLines.length - 1] += ' ' + line;
+                    continue;
+                }
+                mergedLines.push(line);
+            }
+
+            // 4. Extract Operating Sectors keyed by exact dayOffset relative to 1st of target month
+            //    (day 1 = 1st of month, day 0 = last day of previous month, day 32 = 1st of next month, etc.)
+            const monthStartUtc = Date.UTC(year, monthIndex, 1);
+            const daySectors = {};
+            let currentDayOffset = null;
+            const fltRegex = /\b([A-Z]{2}\s?\d{2,4}[A-Z]?)\b/g;
+            const stnTimeRegex = /\b([A-Z]{3})\s+(\d{2}:\d{2}(?:\([+-]\d\))?)\b/g;
+
+            for (let i = 0; i < mergedLines.length; i++) {
+                const line = mergedLines[i];
+
+                // Skip header/report date range lines
+                if (/Roster Report/i.test(line) || /\bto\s+\d{1,2}[-\s][A-Za-z]{3}[-\s]\d{2,4}\b/i.test(line)) {
+                    continue;
+                }
+
+                const dateMatches = extractDatesFromLine(line);
+                if (dateMatches.length > 0) {
+                    const dm = dateMatches[0];
+                    const rowUtc = Date.UTC(dm.year, dm.month, dm.day);
+                    const offset = Math.round((rowUtc - monthStartUtc) / 86400000) + 1;
+                    // Accept dates within 15 days before or after the target month for cross-month trips
+                    if (offset >= -15 && offset <= 47) {
+                        currentDayOffset = offset;
+                    } else {
+                        currentDayOffset = null;
+                    }
+                }
+
+                if (currentDayOffset === null) continue;
+
+                // Extract flight numbers (skip deadhead/flight-hour codes and aircraft types)
+                const flights = [];
+                for (const fm of line.matchAll(fltRegex)) {
+                    const candidate = fm[1].replace(/\s+/g, '');
+                    if (/^(?:DH|FH)\d/.test(candidate)) continue;
+                    flights.push(candidate);
+                }
+
+                if (flights.length === 0) continue;
+
+                // Gather station+time pairs from this line (and peek next line if wrapped)
+                let searchChunk = line;
+                const pairsOnLine = [...searchChunk.matchAll(stnTimeRegex)];
+                if (pairsOnLine.length < flights.length * 2 && i + 1 < mergedLines.length) {
+                    const nextLine = mergedLines[i + 1];
+                    const nextHasFlight = /\b[A-Z]{2}\s?\d{2,4}[A-Z]?\b/.test(nextLine);
+                    const nextHasDate = extractDatesFromLine(nextLine).length > 0;
+                    if (!nextHasFlight && !nextHasDate) {
+                        searchChunk += ' ' + nextLine;
+                    }
+                }
+
+                const stnTimes = [...searchChunk.matchAll(stnTimeRegex)].map(m => ({
+                    stn: m[1].toUpperCase(),
+                    time: m[2]
+                })).filter(st => st.stn !== 'UTC' && st.stn !== 'HRS');
+
+                if (stnTimes.length < 2) continue;
+
+                if (!daySectors[currentDayOffset]) daySectors[currentDayOffset] = [];
+
+                // Match flights with station/time pairs
+                if (flights.length === 2 && stnTimes.length >= 4) {
+                    const seqValid = stnTimes[0].stn !== stnTimes[1].stn && stnTimes[1].stn === stnTimes[2].stn;
+                    const colValid = stnTimes[0].stn !== stnTimes[2].stn && stnTimes[2].stn === stnTimes[1].stn;
+
+                    if (colValid && !seqValid) {
+                        daySectors[currentDayOffset].push({
+                            flt: flights[0],
+                            depStn: stnTimes[0].stn,
+                            dep: stnTimes[0].time,
+                            arrStn: stnTimes[2].stn,
+                            arr: stnTimes[2].time
+                        });
+                        daySectors[currentDayOffset].push({
+                            flt: flights[1],
+                            depStn: stnTimes[1].stn,
+                            dep: stnTimes[1].time,
+                            arrStn: stnTimes[3].stn,
+                            arr: stnTimes[3].time
+                        });
+                        continue;
+                    }
+                }
+
+                for (let fIdx = 0; fIdx < flights.length; fIdx++) {
+                    const depObj = stnTimes[fIdx * 2];
+                    const arrObj = stnTimes[fIdx * 2 + 1];
+                    if (!depObj || !arrObj) break;
+                    if (depObj.stn === arrObj.stn && depObj.time === '00:00' && arrObj.time === '23:59') continue;
+
+                    const exists = daySectors[currentDayOffset].some(
+                        s => s.flt === flights[fIdx] && s.dep === depObj.time && s.arr === arrObj.time
+                    );
+                    if (!exists) {
+                        daySectors[currentDayOffset].push({
+                            flt: flights[fIdx],
+                            depStn: depObj.stn,
+                            dep: depObj.time,
+                            arrStn: arrObj.stn,
+                            arr: arrObj.time
+                        });
+                    }
+                }
+            }
+
+            // Infer homeBase if not found in header (defaulting to KUL when present)
+            if (!crewHeaderMatch) {
+                const counts = {};
+                Object.values(daySectors).forEach(sectors => {
+                    sectors.forEach(s => {
+                        counts[s.depStn] = (counts[s.depStn] || 0) + 1;
+                        counts[s.arrStn] = (counts[s.arrStn] || 0) + 1;
+                    });
+                });
+                const topStn = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
+                if (topStn) homeBase = topStn[0];
+            }
+
+            // 5. Store raw flight days (layovers & KUL-to-KUL trip continuity are computed dynamically in buildDisplayEvents)
+            const events = {};
+            const sortedDays = Object.keys(daySectors).map(Number).sort((a, b) => a - b);
+
+            for (const day of sortedDays) {
+                const sectors = daySectors[day];
+                if (!sectors || sectors.length === 0) continue;
+
+                const firstDep = sectors[0].depStn;
+                const lastArr = sectors[sectors.length - 1].arrStn;
+                const awayStations = sectors
+                    .flatMap(s => [s.depStn, s.arrStn])
+                    .filter(stn => stn !== homeBase);
+                const primaryCode = (lastArr !== homeBase ? lastArr : awayStations[0]) || lastArr;
+                const primaryCity = AIRPORT_CITIES[primaryCode] || primaryCode;
+
+                let type = 'turnaround';
+                if (firstDep === homeBase && lastArr === homeBase) {
+                    type = 'turnaround';
+                } else if (firstDep === homeBase && lastArr !== homeBase) {
+                    type = 'outbound';
+                } else if (firstDep !== homeBase && lastArr === homeBase) {
+                    type = 'return';
+                } else {
+                    type = 'outbound';
+                }
+
+                events[day] = {
+                    type,
+                    code: primaryCode,
+                    city: primaryCity,
+                    sectors
+                };
+            }
+
+            const allParsedSectors = Object.values(daySectors).flat();
+            const sourceTimeMode = detectSourceTimeModeFromSectors(allParsedSectors, homeBase, year, monthIndex, fullText);
+
+            return { year, monthIndex, crewName, homeBase, sourceTimeMode, events };
+        }
+
+        // =====================================================================
+        // CALENDAR RENDERING & LAYOUT CONTROLS
+        // =====================================================================
+        function renderCalendar() {
+            const isA4 = state.paperSize === 'a4';
+            const isA6 = state.paperSize === 'a6';
+
+            // 1. Update Month, Year & Crew Subtitle
+            const monthEl = document.getElementById('cal-month-title');
+            const yearEl = document.getElementById('cal-year-title');
+            const crewEl = document.getElementById('cal-crew-subtitle');
+
+            if (monthEl) {
+                monthEl.textContent = MONTH_NAMES[state.monthIndex] || 'MONTH';
+                monthEl.className = isA4
+                    ? 'text-3xl sm:text-4xl font-extrabold tracking-tight text-[#6B705C] leading-none'
+                    : isA6
+                        ? 'text-lg sm:text-xl font-extrabold tracking-tight text-[#6B705C] leading-none'
+                        : 'text-2xl sm:text-3xl font-extrabold tracking-tight text-[#6B705C] leading-none';
+            }
+            if (yearEl) {
+                yearEl.textContent = String(state.year);
+                yearEl.className = isA4
+                    ? 'text-2xl sm:text-3xl font-light text-[#A5A58D] leading-none'
+                    : isA6
+                        ? 'text-base sm:text-lg font-light text-[#A5A58D] leading-none'
+                        : 'text-xl sm:text-2xl font-light text-[#A5A58D] leading-none';
+            }
+            if (crewEl) {
+                crewEl.className = isA6
+                    ? 'text-[8px] sm:text-[9px] font-semibold uppercase tracking-wider text-[#6B705C] mt-0.5 empty:hidden'
+                    : 'text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-[#6B705C] mt-1 empty:hidden';
+                const baseLabel = state.homeBase ? `Base: ${state.homeBase}` : '';
+                if (state.crewName && baseLabel) {
+                    crewEl.textContent = `${state.crewName} • ${baseLabel}`;
+                } else if (state.crewName) {
+                    crewEl.textContent = state.crewName;
+                } else if (baseLabel) {
+                    crewEl.textContent = baseLabel;
+                } else {
+                    crewEl.textContent = '';
+                }
+            }
+
+            // 2. Render Weekday Headers (Mon–Sun, matching Olive table headers)
+            const weekdays = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
+            const headerContainer = document.getElementById('weekday-headers');
+            if (headerContainer) {
+                const wkFont = isA4 ? 'text-xs py-1' : isA6 ? 'text-[8px] py-0.5' : 'text-[10px] sm:text-[11px] py-1';
+                headerContainer.innerHTML = weekdays.map(day => {
+                    const isWeekend = day === 'SAT' || day === 'SUN';
+                    return `<div class="text-center ${wkFont} font-bold tracking-wider rounded-md ${isWeekend ? 'text-white bg-[#CB997E]' : 'text-white bg-[#6B705C]'}">${day}</div>`;
+                }).join('');
+            }
+
+            // 3. Build Calendar Cells
+            const firstDayOfWeek = new Date(state.year, state.monthIndex, 1).getDay(); // 0 = Sun ... 6 = Sat
+            const leadingBlanks = firstDayOfWeek === 0 ? 6 : firstDayOfWeek - 1;
+            const daysInMonth = new Date(state.year, state.monthIndex + 1, 0).getDate();
+            const totalCells = leadingBlanks + daysInMonth > 35 ? 42 : 35;
+            const displayEvents = buildDisplayEvents(daysInMonth);
+
+            const gridEl = document.getElementById('calendar-grid');
+            if (!gridEl) return;
+
+            const destinationMap = new Map();
+            let cellsHtml = '';
+            const badgeSize = isA4 ? 'text-[10px] px-1.5 py-0.5' : isA6 ? 'text-[6.5px] px-1 py-[1px]' : 'text-[8px] px-1.5 py-0.5';
+
+            for (let idx = 0; idx < totalCells; idx++) {
+                const dayNum = idx - leadingBlanks + 1;
+                if (dayNum < 1 || dayNum > daysInMonth) {
+                    cellsHtml += `<div class="rounded-lg bg-[#FAF8F5] border border-[#EAE5DC]"></div>`;
+                    continue;
+                }
+
+                const ev = displayEvents[dayNum];
+                const dayOfWeek = new Date(state.year, state.monthIndex, dayNum).getDay();
+                const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
+
+                let cardClasses = 'bg-white border-[#DDD9CE]';
+                let badgeHtml = '';
+                let destHtml = '';
+                let detailsHtml = '';
+
+                if (ev) {
+                    if (ev.code) {
+                        destinationMap.set(ev.code, ev.city || AIRPORT_CITIES[ev.code] || ev.code);
+                    }
+
+                    if (ev.type === 'turnaround') {
+                        cardClasses = 'bg-[#F2F2EC] border-[#B7B7A4]';
+                        badgeHtml = `<span class="rounded bg-[#A5A58D] text-white ${badgeSize} font-bold tracking-wide leading-none whitespace-nowrap shrink-0">${ev.code}</span>`;
+                    } else if (ev.type === 'outbound') {
+                        cardClasses = 'bg-[#E9EBE4] border-[#6B705C]/70';
+                        badgeHtml = `<span class="rounded bg-[#6B705C] text-white ${badgeSize} font-bold tracking-wide leading-none whitespace-nowrap shrink-0">→ ${ev.code}</span>`;
+                    } else if (ev.type === 'layover') {
+                        cardClasses = 'bg-[#FFF5EC] border-[#DDBEA9]';
+                        badgeHtml = `<span class="rounded bg-[#FFE8D6] text-[#6B4E3D] border border-[#DDBEA9] ${badgeSize} font-bold tracking-wide leading-none whitespace-nowrap shrink-0">AWAY</span>`;
+                    } else if (ev.type === 'return') {
+                        cardClasses = 'bg-[#FBF1EA] border-[#CB997E]';
+                        badgeHtml = `<span class="rounded bg-[#CB997E] text-white ${badgeSize} font-bold tracking-wide leading-none whitespace-nowrap shrink-0">HOME</span>`;
+                    }
+
+                    const cityLabel = ev.type === 'return'
+                        ? `From ${ev.city || ev.code}`
+                        : (ev.city || ev.code);
+
+                    const citySize = isA4 ? 'text-xs' : isA6 ? 'text-[7.5px]' : 'text-[9.5px] sm:text-[10.5px]';
+                    destHtml = `<div class="${citySize} font-bold text-[#3A3D32] leading-tight truncate mt-0.5">${cityLabel}</div>`;
+
+                    const hasSectors = ev.sectors && ev.sectors.length > 0;
+                    if (state.showFlightNumbers && hasSectors) {
+                        const hasSingleSector = ev.sectors.length === 1;
+                        if (isA4) {
+                            detailsHtml = `
+                                <div class="mt-1.5 space-y-0.5 tabular-nums">
+                                    ${ev.sectors.map(s => {
+                                        const timeRangeHtml = `<span class="whitespace-nowrap">${formatTimeCompactHtml(s.dep)}–</span><span class="whitespace-nowrap">${formatTimeCompactHtml(s.arr)}</span>`;
+                                        return `
+                                            <div class="flex flex-wrap items-baseline justify-between gap-x-1 text-[10px] sm:text-[10.5px] leading-tight text-[#5E6251]">
+                                                <span class="font-bold text-[#3A3D32] shrink-0">${s.flt}</span>
+                                                <span class="font-medium tracking-tight flex flex-wrap">${timeRangeHtml}</span>
+                                            </div>
+                                        `;
+                                    }).join('')}
+                                </div>
+                            `;
+                        } else if (isA6) {
+                            detailsHtml = `
+                                <div class="mt-0.5 space-y-[1px] tabular-nums">
+                                    ${ev.sectors.map(s => {
+                                        const timeRangeHtml = `<span class="whitespace-nowrap">${formatTimeCompactHtml(s.dep)}–</span><span class="whitespace-nowrap">${formatTimeCompactHtml(s.arr)}</span>`;
+                                        return `
+                                            <div class="leading-none">
+                                                <div class="text-[5.5px] font-bold text-[#3A3D32] leading-none">${s.flt}</div>
+                                                <div class="text-[5.2px] font-medium tracking-tighter text-[#5E6251] flex flex-wrap leading-[1.1]">${timeRangeHtml}</div>
+                                            </div>
+                                        `;
+                                    }).join('')}
+                                </div>
+                            `;
+                        } else {
+                            detailsHtml = `
+                                <div class="mt-0.5 space-y-[1px] tabular-nums">
+                                    ${ev.sectors.map(s => {
+                                        const timeRangeHtml = `<span class="whitespace-nowrap">${formatTimeCompactHtml(s.dep)}–</span><span class="whitespace-nowrap">${formatTimeCompactHtml(s.arr)}</span>`;
+                                        const stackInLandscape = hasSingleSector && (/[+-]\d/.test(s.dep) || /[+-]\d/.test(s.arr));
+                                        return stackInLandscape ? `
+                                            <div class="leading-tight">
+                                                <div class="text-[7px] font-bold text-[#3A3D32] leading-none">${s.flt}</div>
+                                                <div class="text-[6.5px] font-medium tracking-tighter text-[#5E6251] flex flex-wrap leading-[1.15] mt-[1px]">${timeRangeHtml}</div>
+                                            </div>
+                                        ` : `
+                                            <div class="flex flex-wrap items-baseline justify-between gap-x-0.5 text-[7px] sm:text-[7.5px] leading-[1.15] text-[#5E6251]">
+                                                <span class="font-bold text-[#3A3D32] shrink-0">${s.flt}</span>
+                                                <span class="font-medium tracking-tighter flex flex-wrap">${timeRangeHtml}</span>
+                                            </div>
+                                        `;
+                                    }).join('')}
+                                </div>
+                            `;
+                        }
+                    } else if (ev.type === 'layover') {
+                        const layoverSize = isA4 ? 'text-[10px]' : isA6 ? 'text-[6.5px]' : 'text-[8px]';
+                        detailsHtml = `<div class="${layoverSize} font-medium text-[#8C6851] mt-0.5 truncate">${ev.code} Layover</div>`;
+                    }
+                }
+
+                const cellPad = isA4 ? 'p-2' : isA6 ? 'p-[3px]' : 'p-1';
+                const dayNumSize = isA4 ? 'text-sm' : isA6 ? 'text-[9px]' : 'text-[11px] sm:text-xs';
+
+                cellsHtml += `
+                    <div class="rounded-lg border ${cardClasses} ${cellPad} flex flex-col justify-between overflow-visible sm:overflow-hidden print:overflow-hidden min-h-0">
+                        <div>
+                            <div class="flex items-center justify-between gap-0.5">
+                                <span class="${dayNumSize} font-bold leading-none ${isWeekend ? 'text-[#B57B5E]' : 'text-[#5C614F]'}">${dayNum}</span>
+                                ${badgeHtml}
+                            </div>
+                            ${destHtml}
+                            ${detailsHtml}
+                        </div>
+                    </div>
+                `;
+            }
+
+            gridEl.innerHTML = cellsHtml;
+
+            // 4. Update Footer Legend & Timezone Label
+            const legendEl = document.getElementById('airport-legend');
+            if (legendEl) {
+                if (destinationMap.size > 0) {
+                    const pairs = Array.from(destinationMap.entries()).map(([code, city]) => `${code} = ${city}`);
+                    legendEl.textContent = pairs.join('  •  ');
+                } else {
+                    legendEl.textContent = 'Upload a Roster PDF or Excel file to load flights';
+                }
+            }
+
+            const tzFooterEl = document.getElementById('timezone-footer-label');
+            if (tzFooterEl) {
+                tzFooterEl.textContent = state.useLocalTime
+                    ? 'Local Time'
+                    : `Base Time (${state.homeBase || 'KUL'})`;
+            }
+        }
+
+        function applyPaperLayout() {
+            const sheet = document.getElementById('a5-sheet');
+            const pageStyle = document.getElementById('dynamic-page-style');
+            const printLabel = document.getElementById('btn-print-label');
+            const printTipSize = document.getElementById('print-tip-size');
+
+            const size = state.paperSize;
+            const dimensions = {
+                a4: { w: '297mm', h: '210mm', label: 'A4 Landscape (297 × 210 mm)', short: 'A4' },
+                a5: { w: '210mm', h: '148mm', label: 'A5 Landscape (210 × 148 mm)', short: 'A5' },
+                a6: { w: '148mm', h: '105mm', label: 'A6 Landscape (148 × 105 mm)', short: 'A6' }
+            };
+            const dims = dimensions[size] || dimensions.a5;
+
+            if (sheet) {
+                sheet.classList.remove('paper-a4', 'paper-a5', 'paper-a6', 'paper-portrait', 'paper-landscape');
+                sheet.classList.add(`paper-${size}`, 'paper-landscape');
+            }
+            if (pageStyle) {
+                pageStyle.textContent = `@page { size: ${dims.w} ${dims.h}; margin: 0; }`;
+            }
+            if (printLabel) {
+                printLabel.textContent = 'Print';
+            }
+            if (printTipSize) {
+                printTipSize.textContent = dims.label;
+            }
+
+            const sizeSelect = document.getElementById('paper-size-select');
+            if (sizeSelect) {
+                sizeSelect.value = size;
+            }
+        }
+
+        function setPaperSize(size) {
+            state.paperSize = (size === 'a4' || size === 'a6') ? size : 'a5';
+            applyPaperLayout();
+            saveStateToStorage();
+            renderCalendar();
+        }
+
+        function updateSimpleControls() {
+            const chkTimes = document.getElementById('chk-show-times');
+            if (chkTimes) {
+                chkTimes.checked = Boolean(state.showFlightNumbers);
+            }
+
+            const chkLocal = document.getElementById('chk-local-time');
+            if (chkLocal) {
+                chkLocal.checked = Boolean(state.useLocalTime);
+            }
+
+            updateNetworkBadge();
+        }
+
+        function toggleFlightNumbers() {
+            const chkTimes = document.getElementById('chk-show-times');
+            state.showFlightNumbers = chkTimes ? chkTimes.checked : !state.showFlightNumbers;
+            updateSimpleControls();
+            saveStateToStorage();
+            renderCalendar();
+        }
+
+        function setTimezoneMode(useLocal) {
+            state.useLocalTime = Boolean(useLocal);
+            updateSimpleControls();
+            saveStateToStorage();
+            renderCalendar();
+        }
+
+        function printCalendar() {
+            applyPaperLayout();
+            window.print();
+        }
+
+        async function clearOfflineCache() {
+            try {
+                // 1. Remove saved roster and settings from localStorage
+                localStorage.removeItem(STORAGE_KEY);
+
+                // 2. Clear any cached shared roster files from Cache Storage
+                if ('caches' in window) {
+                    await caches.delete(SHARE_CACHE_NAME).catch(() => {});
+                }
+
+                // 3. Reset calendar state back to a clean current-month view
+                const now = new Date();
+                state.year = now.getFullYear();
+                state.monthIndex = now.getMonth();
+                state.crewName = '';
+                state.homeBase = '';
+                state.sourceTimeMode = 'auto';
+                state.events = {};
+
+                updateSimpleControls();
+                renderCalendar();
+                showStatus('Saved roster and offline cache cleared.', 'success');
+            } catch (err) {
+                console.error('Could not clear offline cache:', err);
+                showStatus('Could not clear offline cache in this browser.', 'error');
+            }
+        }
+
+        // =====================================================================
+        // INITIALIZATION
+        // =====================================================================
+        window.addEventListener('online', updateNetworkBadge);
+        window.addEventListener('offline', updateNetworkBadge);
+        window.addEventListener('focus', checkSharedRosterFile);
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') {
+                checkSharedRosterFile();
+            }
         });
-      }
 
-      if (chkBlankFirst) {
-        chkBlankFirst.addEventListener("change", (e) => {
-          includeBlankFirstPage = Boolean(e.target.checked);
-          try {
-            localStorage.setItem("mh_trip_blank_first", includeBlankFirstPage ? "1" : "0");
-          } catch (_) {}
-          applyPageSize(selectedPageSize, { silent: true });
-          statusText.textContent = includeBlankFirstPage
-            ? "Blank first page enabled — Page 1 shifts to the right side of Sheet 1."
-            : "Blank first page disabled — Page 1 starts on the left side of Sheet 1.";
+        document.addEventListener('DOMContentLoaded', () => {
+            loadStateFromStorage();
+            applyPaperLayout();
+            updateSimpleControls();
+            updateNetworkBadge();
+            renderCalendar();
+            initPWA();
         });
-      }
-
-      document.getElementById("btnSavePdf").addEventListener("click", saveAsPdf);
-      document.getElementById("btnPrint").addEventListener("click", printForm);
-
-      window.addEventListener("beforeprint", preparePrintView);
-      window.addEventListener("afterprint", cleanupPrintView);
-
-      let initialPageSize = "a5";
-      try {
-        const storedSize = localStorage.getItem("mh_trip_page_size");
-        if (storedSize && PAGE_CONFIGS[storedSize]) initialPageSize = storedSize;
-        const storedBlank = localStorage.getItem("mh_trip_blank_first");
-        if (storedBlank === "0") includeBlankFirstPage = false;
-      } catch (_) {}
-
-      populateForm({ stn1: "", stn2: "" });
-      applyPageSize(initialPageSize, { silent: true });
-
-      /**
-       * Checks Cache Storage for a PDF received via the PWA Share Target API
-       * and automatically passes it into handleFile(). Resolves relative to the
-       * current app URL so it works on both root domains and subpaths.
-       */
-      async function loadSharedPdfIfPresent() {
-        const params = new URLSearchParams(window.location.search);
-        if (params.get("shared") !== "1" || !("caches" in window)) return;
-        statusText.textContent = "Loading shared PDF...";
-        try {
-          const sharedUrl = new URL("./shared-trip.pdf", window.location.href).href;
-          const cache = await caches.open("mh-shared-pdf-v1");
-          const resp = await cache.match(sharedUrl);
-          if (!resp) {
-            statusText.textContent = "Shared PDF not found. Please upload it manually.";
-            return;
-          }
-          const blob = await resp.blob();
-          const rawName = resp.headers.get("X-File-Name");
-          const fileName = rawName ? decodeURIComponent(rawName) : "shared-trip.pdf";
-          const file = new File([blob], fileName, { type: "application/pdf" });
-          await cache.delete(sharedUrl);
-          window.history.replaceState({}, "", window.location.pathname);
-          await handleFile(file);
-        } catch (err) {
-          statusText.textContent = "Could not load shared PDF: " + (err.message || "Unexpected error");
-        }
-      }
-
-      const isSecureHost =
-        location.protocol === "https:" ||
-        location.hostname === "localhost" ||
-        location.hostname === "127.0.0.1";
-
-      window.addEventListener("load", () => {
-        if ("serviceWorker" in navigator && isSecureHost) {
-          try {
-            navigator.serviceWorker.register("./sw.js", { scope: "./" }).catch(() => {});
-          } catch (_) {}
-        }
-        loadSharedPdfIfPresent();
-      });
-    })();
-  </script>
+    </script>
 </body>
 </html>
